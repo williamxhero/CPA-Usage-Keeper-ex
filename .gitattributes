@@ -1,3 +1,6 @@
 # Frozen quota history responses are compared byte-for-byte with Go JSON output.
 internal/repository/test/testdata/quota_efficiency_projection/*.json text eol=lf
 internal/repository/test/testdata/quota_efficiency_time/*.json text eol=lf
+
+# This pre-existing Go test is tracked with CRLF. Still reject other trailing whitespace.
+cmd/pricing-migrate/main_test.go whitespace=cr-at-eol

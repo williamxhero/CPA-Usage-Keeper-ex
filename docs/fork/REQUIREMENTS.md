@@ -18,4 +18,3 @@
 | KEEPER-12 | P2 | 普通构建的 {source}+{ex} 版本与 VERSION 一致，仍可由 ldflags 显式覆盖。 | `./internal/forkcontract::TestCompiledVersionMatchesVersionFile`<br>`./internal/version::TestGeneratedVersionShape` | unverified |
 | KEEPER-13 | P2 | APP_PORT 默认 8318，监听地址正确支持空 host、IPv4 和 IPv6；容器与配置示例使用同一端口。 | `./internal/config/test::TestLoadFromEnvAppliesDefaults`<br>`./internal/config/test::TestLoadAppHostPrecedence` | unverified |
 | KEEPER-14 | P2 | 中文首页说明自有改进及使用位置；上游英文说明存档为 README-source.md，上游中文说明独立保留，fork 图标及角标留存。 | `./internal/forkcontract::TestForkReadmeKeepsUpstreamDocumentationAndBrandSeparate` | unverified |
-
