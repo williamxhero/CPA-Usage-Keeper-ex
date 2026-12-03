@@ -4,7 +4,7 @@
 
 ## Verification commands (Keeper only)
 
-From a regular, isolated Keeper worktree, use the Hub at `c538b3c6c082ff5f792a55d6dcd7eff0000adef3`. Use Go with CGO and GCC on Windows and Node 24 with a trusted TypeScript parser (`CPA_L1_TYPESCRIPT`). Install web dependencies into this worktree, not through a `node_modules` link.
+From a regular, isolated Keeper worktree, use the trusted Hub at `59592da9a51065b32e93865f42bca4b3348eeac5` or a descendant with its renderer fix. Use Go with CGO and GCC on Windows and Node 24 with a trusted TypeScript parser (`CPA_L1_TYPESCRIPT`). Install web dependencies into this worktree, not through a `node_modules` link.
 
 ```powershell
 # $Hub = trusted CPA Hub; $Repo = Keeper worktree; $Root = parent of $Repo
@@ -23,4 +23,4 @@ npm --prefix ./web run build -- --outDir <absolute-output-directory-outside-Keep
 
 By default, Vite empties `web/dist`, which contains a tracked `.gitkeep`. Use a dedicated output path. Keep the existing lint warning separate from errors: the input branch already contains the #118 unused-import fix. Playwright, Docker and live scenarios are outside this run.
 
-Find the actual candidate commands, durations, lint outcome and evidence location in the local note on the candidate (`git notes --ref=spec104-124-keeper show <candidate>`). The note does not change the tested commit. Focused behavioral RED/GREEN checks use synthetic fixture data; for ranking, they detect a removed HTTP route, the upstream destructive migration against populated data, and removed browser routing. These checks are not a #126 revert-proof batch; `guard.verified` stays unset.
+Measured full-run commands, durations and lint outcome are in the KEEPER-14 registry notes; the original candidate's local Git note contains the detailed evidence (`git notes --ref=spec104-124-keeper show 4116716a00734e869ba47e9df493f8d7e5037deb`). The focused ranking guards detect a removed HTTP route, the upstream destructive migration against populated data, and removed browser routing. The router fixture supplies the flag directly, and the browser fixture supplies it inside `api_key`. Neither proves the production app-to-browser flag path; see KEEPER-11 notes. These checks are not a #126 revert-proof batch; `guard.verified` stays unset.

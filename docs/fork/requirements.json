@@ -106,7 +106,7 @@
       "tests": ["./internal/forkcontract::TestStoredViewsKeepHistoricalPriceAfterCurrentPriceChange", "./internal/repository/test::TestStoredOverviewCurrentNineToNinetyAndReadOnly", "./internal/api/test::TestStoredHTTPPagingFiltersAuthIntentAndPermits", "web/src/utils/usage/test/pricingSnapshot.test.ts::pricing snapshot compatibility > allows unchanged IDs and rejects cross-snapshot or internally mixed pages"],
       "forbid": ["(?m)^\\s*registerUsageEventsRoute\\(adminProtected,[^\\r\\n]*\\)\\s*\\r?\\n[ \\t]*registerUsageEventsLiveRoute\\(adminProtected,"],
       "guard": {},
-      "notes": "forbid 锁定上游路由表里 current events 与 live 紧邻、缺失 stored 挂载块的形态；独立 HTTP 守卫逐个请求 stored 路径。"
+      "notes": "forbid 锁定上游路由表里 current events 与 live 紧邻、缺失 stored 挂载块的形态；独立 HTTP 守卫逐个请求 stored 路径。既有 Web 基线仍红：固定旧日期离开请求页 90 天窗口后不再是同查询；即使固定时钟保住同查询，真实空 SSE snapshot 未传页级 pricing_snapshot_id，不能以夹具注入该字段证明一致性通知。"
     },
     {
       "id": "KEEPER-10",
@@ -130,7 +130,7 @@
       "tests": ["./internal/forkcontract::TestRankingRoutesRemainMountedAndViewerIsReadOnly", "./internal/forkcontract::TestRankingDataSurvivesUpstreamRetirementMigration", "./internal/app/test::TestAppConstructsAndStartsRankingRunner", "web/src/forkcontract/RankingAvailability.test.tsx::Keeper ranking availability > renders the viewer route and switches to the permitted local leaderboard"],
       "forbid": ["(?i)\\b(?:DropTable\\(\\s*\"local_ranking_period_stats\"|DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?[\"`]?local_ranking_period_stats\\b)", "\\bdropColumnIfExists\\([^,]+,\\s*\"cpa_api_keys\",\\s*\"local_ranking_avatar_id\""],
       "guard": {},
-      "notes": "1fa6a8f6/bc67abd7：HTTP、实际 App 路由渲染和升级夹具独立报警；升级测试会运行已知退役版本及超过夹具版本的后续迁移，不只检查空迁移源码。"
+      "notes": "1fa6a8f6/bc67abd7：保留 HTTP 路由、实际 App 浏览器路由渲染和升级数据守卫。它们不证明生产的本地榜开关链路：路由夹具直接传 AuthConfig，浏览器夹具在 api_key 内注入开关；现有 appAuthConfig 未传入已配置开关，真实会话又在根部返回 local_ranking_enabled，而浏览器只消费 session.api_key。此既有产品差距不在 #124 守卫改动中修复。"
     },
     {
       "id": "KEEPER-12",
@@ -166,7 +166,7 @@
       "tests": ["./internal/forkcontract::TestForkReadmeKeepsUpstreamDocumentationAndBrandSeparate"],
       "forbid": [],
       "guard": {},
-      "notes": "离线检查首页与上游说明中英文分离、自有说明锚点及品牌资源；不访问 GitHub About。Keeper #124 全量命令见 docs/fork/verification.md；候选实测耗时、lint 结果与日志路径记录在该提交的本地 Git note（refs/notes/spec104-124-keeper），避免为记录结果改写已测试的提交。"
+      "notes": "离线检查首页与上游说明中英文分离、自有说明锚点及品牌资源；不访问 GitHub About。#124 原候选 4116716a00734e869ba47e9df493f8d7e5037deb 实测（非本次重跑）：go test -count=1 -json ./cmd/... ./internal/...，239.06 秒，退出 1（迁移顺序基线红）；npm --prefix ./web run test，75.66 秒，退出 1（2153/2154，PricingSnapshotCoherence）；npm --prefix ./web run lint，45.72 秒，退出 0（0 error，UsagePage.tsx:869 一条既有 react-hooks/exhaustive-deps warning）。本次定向迁移顺序和旧行保留通过，Web coherence 文件仍 23/24；未重跑全量。命令见 docs/fork/verification.md，原始收据见本地 Git note refs/notes/spec104-124-keeper。"
     }
   ]
 }
