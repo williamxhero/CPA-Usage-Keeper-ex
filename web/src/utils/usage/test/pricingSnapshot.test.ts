@@ -1,3 +1,4 @@
+/* fork-requirement: KEEPER-09 */
 import { describe, expect, it } from 'vitest'
 import { eventSnapshotsCompatible, getAnalysisPricingSnapshot, getEventsPricingSnapshot, getOverviewPricingSnapshot, getPricingSnapshotId, pricingSnapshotsCompatible } from '../pricingSnapshot'
 

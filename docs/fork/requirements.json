@@ -1,0 +1,172 @@
+{
+  "requirements": [
+    {
+      "id": "KEEPER-01",
+      "title": "采纳后的严格三层定价",
+      "priority": "P0",
+      "contract": "采纳后用量成本仅取凭证模型矩阵、官方目录（OpenRouter 只补未持久化模型）或不可用，空目录也不回退旧价。显式零价不是缺价；未采纳的库仍兼容旧价。",
+      "surface": ["GET /api/v1/usage/events", "pricing.Resolver.Calculate", "app_settings.pricing_mode"],
+      "files": ["internal/pricing/resolver.go", "internal/repository/pricing_snapshot.go", "internal/repository/pricing_mode.go"],
+      "tests": ["./internal/forkcontract::TestStrictPricingSurvivesAnEmptyCatalogAfterAdoption", "./internal/pricing/test::TestResolverStrictExplicitZeroAndSnapshotDefensiveCopy", "./internal/pricing/test::TestResolverStrictOfficialOpenRouterAndUnavailable"],
+      "forbid": ["func \\(r Resolver\\) Calculate\\(subject CostSubject\\) CostResult\\s*\\{\\s*model,\\s*matchedModel,\\s*matchedBy,\\s*found\\s*:=\\s*r\\.matchModel\\("],
+      "guard": {},
+      "notes": "SPEC-003；forbid 锁定 c8e01f24 之前在当前费率入口直接走旧层的形态，不禁止保留的独立 legacy/rollback 路径。"
+    },
+    {
+      "id": "KEEPER-02",
+      "title": "凭证模型价格矩阵",
+      "priority": "P0",
+      "contract": "管理员按凭证主体与模型原子保存四段价格与计价方式，每批至多 5000 项；继承价格只投影、不物化，标签优先使用别名。管理别名读取同一矩阵，Key Viewer 只读。",
+      "surface": ["PUT /api/v1/pricing/credential-model-matrix/batch", "GET /api/v1/pricing/credentials/matrix", "GET /api/v1/key/pricing/credential-model-matrix"],
+      "files": ["internal/api/pricing_credential_matrix.go", "internal/api/pricing_credential_matrix_viewer.go", "internal/service/pricing_credential_matrix.go", "internal/service/pricing_matrix_effective.go", "web/src/components/usage/pricing/PricingMatrixCard.tsx"],
+      "tests": ["./internal/forkcontract::TestMatrixAliasReadsTheAtomicFourPriceBatch", "./internal/service/test::TestCredentialMatrix5000TariffsSucceed5001RejectsAtomically", "./internal/service/test::TestMatrixEffectivePricesPreserveSparseCoverageAndSource"],
+      "forbid": ["apiPath\\(\\x60/pricing/credentials/\\$\\{encodeURIComponent\\(subjectId\\)\\}/models?\\x60\\)"],
+      "guard": {},
+      "notes": "forbid 锁定 SPEC-003 退休前的 Web 凭证模型例外请求，不禁止迁移读取那些遗留行。"
+    },
+    {
+      "id": "KEEPER-03",
+      "title": "官方价格目录与显式刷新提交",
+      "priority": "P0",
+      "contract": "官方价格可编辑和批量保存；刷新先预览后显式提交。失败时保留价格并标记 stale；OpenRouter 不替换持久化价格，也不填补主源歧义。",
+      "surface": ["GET/PUT /api/v1/pricing/official", "PUT /api/v1/pricing/official/batch", "GET /api/v1/pricing/official/refresh/preview", "POST /api/v1/pricing/official/refresh/commit"],
+      "files": ["internal/api/pricing_official.go", "internal/api/pricing_sync_contract.go", "internal/service/pricing_official.go", "internal/pricing/official_matcher.go", "web/src/components/usage/pricing/PricingOfficialCard.tsx"],
+      "tests": ["./internal/forkcontract::TestOfficialRefreshPreviewPublishesOnlyOnCommit", "./internal/service/test::TestOfficialPricingRefreshFailurePreservesPricesAndMarksStale", "./internal/service/test::TestOfficialPricingRefreshDoesNotFillAmbiguousPrimaryFromFallback", "./internal/service/test::TestOfficialPricingCommitRechecksOpenRouterProtection"],
+      "forbid": ["\\.(?:GET|POST)\\(\\s*\"/pricing/sync/(?:fetch|apply)\"\\s*,"],
+      "guard": {},
+      "notes": "forbid 针对上游把同步重新挂进当前估算命名空间的路由；保留独立 /pricing/stored/sync 不是回退。"
+    },
+    {
+      "id": "KEEPER-04",
+      "title": "退休定价管理路由固定 410",
+      "priority": "P0",
+      "contract": "SPEC-003 退休路由在意图检查及管理员鉴权之后固定返回 410 pricing_feature_removed，不读业务输入、不写数据、不记录输入；保留的查询、目录与同步入口不受影响。",
+      "surface": ["/api/v1/pricing legacy management routes", "docs/specs/SPEC-003-retired-pricing-api.md"],
+      "files": ["internal/api/router.go", "internal/api/pricing.go", "internal/api/pricing_removed.go", "internal/api/pricing_channels.go", "internal/api/pricing_rules.go", "internal/api/pricing_credential_defaults.go", "internal/api/pricing_credential_models.go", "internal/api/pricing_channel_models.go", "internal/api/pricing_identity_migration.go"],
+      "tests": ["./internal/forkcontract::TestRetiredPricingWritesCannotChangeLegacyReadback", "./internal/api/test::TestRemovedPricingRoutesIgnoreAllInputsAndNeverCallService", "./internal/api/test::TestRemovedPricingRoutesKeepAuthenticationForEveryMethod", "./internal/api/test::TestRemovedPricingRoutesLeaveAllDatabaseRowsSnapshotAndMigrationUnchanged"],
+      "forbid": ["\\.(?:PUT|DELETE)\\(\\s*\"/pricing(?:/batch|/:model)?\"\\s*,\\s*func\\s*\\(", "\\.GET\\(\\s*\"/pricing/sync/preview\"\\s*,\\s*func\\s*\\("],
+      "guard": {},
+      "notes": "forbid 捕获 ec149fb9 之前重新注册旧价写入或旧预览实际处理器的形态。KEEPER-04 仍在役：守护的是退休响应。"
+    },
+    {
+      "id": "KEEPER-05",
+      "title": "pricing-migrate 显式采纳 CLI",
+      "priority": "P1",
+      "contract": "针对显式 SQLite 文件提供 run、report、list、rollback、restore；严格验证批次参数，返回 0/1/2 和脱敏结果。成功批次幂等，规范化重复源不覆盖已存在价格。",
+      "surface": ["pricing-migrate -db FILE -action run|report|list|rollback|restore"],
+      "files": ["cmd/pricing-migrate/main.go", "cmd/pricing-migrate/database.go", "internal/service/pricing_migration.go", "docs/specs/SPEC-003-migration.md"],
+      "tests": ["./cmd/pricing-migrate::TestCLIMigrationLifecycle", "./cmd/pricing-migrate::TestCLIRejectsUnsafeArgumentsBeforeChangingDatabase", "./cmd/pricing-migrate::TestCLIReportProjectionExcludesPrivateFields"],
+      "forbid": [],
+      "guard": {},
+      "notes": "SPEC-003：回滚切换价源而非删除矩阵；不接触在线库。"
+    },
+    {
+      "id": "KEEPER-06",
+      "title": "双成本估算与安全解释",
+      "priority": "P0",
+      "contract": "同一请求、窗口与额度分别给出有效价格和官方参考估算；各计四种 token，区分零价、部分缺失及不可用，并用安全原因说明凭证归属或缺价而非猜测。",
+      "surface": ["GET /api/v1/usage/events", "GET /api/v1/usage/events/export", "用量分析、额度历史及请求成本详情"],
+      "files": ["internal/helper/usage_cost.go", "internal/pricing/dual_costs.go", "internal/api/usage_events.go", "internal/quota/stored_window_provider.go", "web/src/components/usage/RequestCost.tsx"],
+      "tests": ["./internal/forkcontract::TestRequestJSONShowsIndependentFourBucketEstimates", "./internal/service/test::TestDualCostsPersistedFixedWithoutBaselineAndUnknownZeroIndependence", "./internal/pricing/test::TestDualCostsCredentialOnlyAttributionWarnings", "web/src/components/usage/test/RequestCost.test.tsx::request list configured cost > keeps source and both prices in an on-demand detail dialog, not the cell"],
+      "forbid": ["\"cache_read_rate\",\\s*\"total_tokens\",\\s*\"cost_usd\",\\s*\\}"],
+      "guard": {},
+      "notes": "forbid 捕获 6931433c 之前的单费用导出表尾；不禁止单独的 stored 估算导出。"
+    },
+    {
+      "id": "KEEPER-07",
+      "title": "凭证目录同步的独立节奏与可读状态",
+      "priority": "P1",
+      "contract": "auth files 和 provider metadata 约每 30 秒刷新；凭证定价主体的最小间隔独立，默认 15 分钟且必须为正数。节流可观察并在恢复后清除；启动与手动请求可合并。",
+      "surface": ["PRICING_CREDENTIAL_SYNC_INTERVAL", "GET /api/v1/pricing/credentials/sync-status", "POST /api/v1/pricing/credentials/refresh"],
+      "files": ["internal/config/config.go", "internal/app/metadata_sync.go", "internal/service/pricing_credential_sync.go", ".env.example"],
+      "tests": ["./internal/config/test::TestLoadFromEnvRejectsInvalidPricingCredentialSyncInterval", "./internal/app/test::TestMetadataSyncRunnerStartupAndManualRefreshAreCoalescedAndReported"],
+      "forbid": [],
+      "guard": {},
+      "notes": "legacy metadata 刷新节奏与完整凭证目录刷新分别守护。"
+    },
+    {
+      "id": "KEEPER-08",
+      "title": "凭证主体只显示掩码密钥提示",
+      "priority": "P1",
+      "contract": "凭证目录及主体的显示提示仅为 API Key 的受限掩码片段，不返回原始密钥；短密钥与非 API Key 来源不产生提示。",
+      "surface": ["GET /api/v1/pricing/credentials", "GET /api/v1/pricing/credential-subjects"],
+      "files": ["internal/service/pricing_credentials.go", "internal/api/pricing_credentials.go"],
+      "tests": ["./internal/api/test::TestPricingCredentialAPIsExposeOnlyMaskedKeyHints"],
+      "forbid": [],
+      "guard": {},
+      "notes": "HTTP 夹具仅用合成密钥。"
+    },
+    {
+      "id": "KEEPER-09",
+      "title": "持久化用量视图与定价快照一致性",
+      "priority": "P0",
+      "contract": "stored 概览、对比、事件和导出只读已持久化的费用事实，不触发重算；区间、游标和费用对完整性保持一致。当前费用响应使用同一快照，混合快照不伪装成单一快照。",
+      "surface": ["GET /api/v1/usage/stored/overview", "GET /api/v1/usage/stored/comparisons", "GET /api/v1/usage/stored/events", "GET /api/v1/usage/stored/events/export"],
+      "files": ["internal/api/router.go", "internal/api/stored_usage_overview.go", "internal/api/stored_usage_comparisons.go", "internal/api/stored_usage_events.go", "internal/repository/usage_window_stats.go", "web/src/utils/usage/pricingSnapshot.ts"],
+      "tests": ["./internal/forkcontract::TestStoredViewsKeepHistoricalPriceAfterCurrentPriceChange", "./internal/repository/test::TestStoredOverviewCurrentNineToNinetyAndReadOnly", "./internal/api/test::TestStoredHTTPPagingFiltersAuthIntentAndPermits", "web/src/utils/usage/test/pricingSnapshot.test.ts::pricing snapshot compatibility > allows unchanged IDs and rejects cross-snapshot or internally mixed pages"],
+      "forbid": ["(?m)^\\s*registerUsageEventsRoute\\(adminProtected,[^\\r\\n]*\\)\\s*\\r?\\n[ \\t]*registerUsageEventsLiveRoute\\(adminProtected,"],
+      "guard": {},
+      "notes": "forbid 锁定上游路由表里 current events 与 live 紧邻、缺失 stored 挂载块的形态；独立 HTTP 守卫逐个请求 stored 路径。"
+    },
+    {
+      "id": "KEEPER-10",
+      "title": "历史费用升级必须显式发起",
+      "priority": "P1",
+      "contract": "普通启动不回填历史费用，NULL 不等于免费。只有显式升级入口执行备份和回填；未 ready 不提供业务接口，不能以 healthz 成功推断就绪。缺失 baseline 的已升级结构在备份前拒绝。",
+      "surface": ["server --upgrade-stored-pricing", "GET /api/v1/startup/status", "GET /healthz"],
+      "files": ["cmd/server/main.go", "internal/app/startup_pipeline.go", "internal/app/stored_pricing_upgrade.go"],
+      "tests": ["./internal/app/test::TestStoredUpgradeDefaultStartupDoesNotReplayAndRejectsUnprovenBaseline", "./internal/app/test::TestStoredUpgradeCompletedRestartPreservesProtectedBackupAndStoredAmounts"],
+      "forbid": [],
+      "guard": {},
+      "notes": "独立于 SPEC-003 的 legacy 价源采纳；升级证据见 docs/stored-pricing-upgrade.md。"
+    },
+    {
+      "id": "KEEPER-11",
+      "title": "保留社区和本地排行榜",
+      "priority": "P0",
+      "contract": "保留社区和本地榜、管理员参与操作及本地资料编辑。Key Viewer 只读，本地榜默认关闭并受显式开关控制。升级保留本地排行表、头像列及社区身份与本地周期设置。",
+      "surface": ["/api/v1/ranking", "/api/v1/key-ranking/leaderboards", "/api/v1/key-ranking/local/leaderboards", "API_KEY_VIEWER_LOCAL_RANKING_ENABLED", "/key-ranking", "20261009_remove_ranking migration"],
+      "files": ["internal/api/router.go", "internal/app/app.go", "internal/ranking/httpapi/routes.go", "internal/ranking/httpapi/local_routes.go", "internal/repository/migration/20261009_remove_ranking.go", "internal/repository/migration/20260731_local_ranking_stats.go", "internal/repository/migration/20260803_cpa_api_key_local_ranking_avatar.go", "web/src/App.tsx", "web/src/features/key-viewer/navigation.ts", "web/src/pages/KeyRankingPage.tsx"],
+      "tests": ["./internal/forkcontract::TestRankingRoutesRemainMountedAndViewerIsReadOnly", "./internal/forkcontract::TestRankingDataSurvivesUpstreamRetirementMigration", "./internal/app/test::TestAppConstructsAndStartsRankingRunner", "web/src/forkcontract/RankingAvailability.test.tsx::Keeper ranking availability > renders the viewer route and switches to the permitted local leaderboard"],
+      "forbid": ["(?i)\\b(?:DropTable\\(\\s*\"local_ranking_period_stats\"|DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?[\"`]?local_ranking_period_stats\\b)", "\\bdropColumnIfExists\\([^,]+,\\s*\"cpa_api_keys\",\\s*\"local_ranking_avatar_id\""],
+      "guard": {},
+      "notes": "1fa6a8f6/bc67abd7：HTTP、实际 App 路由渲染和升级夹具独立报警；升级测试会运行已知退役版本及超过夹具版本的后续迁移，不只检查空迁移源码。"
+    },
+    {
+      "id": "KEEPER-12",
+      "title": "普通构建包含组合版本身份",
+      "priority": "P2",
+      "contract": "普通构建的 {source}+{ex} 版本与 VERSION 一致，仍可由 ldflags 显式覆盖。",
+      "surface": ["version.Version", "GET /api/v1/version", "VERSION"],
+      "files": ["VERSION", "internal/version/version.go", "internal/version/version_generated.go"],
+      "tests": ["./internal/forkcontract::TestCompiledVersionMatchesVersionFile", "./internal/version::TestGeneratedVersionShape"],
+      "forbid": [],
+      "guard": {},
+      "notes": "用 Hub 的 ops/update-versions.ps1 生成，交付前限定 Keeper 并运行 -Check。"
+    },
+    {
+      "id": "KEEPER-13",
+      "title": "默认监听端口 8318",
+      "priority": "P2",
+      "contract": "APP_PORT 默认 8318，监听地址正确支持空 host、IPv4 和 IPv6；容器与配置示例使用同一端口。",
+      "surface": ["APP_PORT", "config.Config.ListenAddress", "容器端口映射"],
+      "files": ["internal/config/config.go", "Dockerfile", "deploy/docker-compose.example.yml", ".env.example", "README.zh.md", "README-source.md"],
+      "tests": ["./internal/config/test::TestLoadFromEnvAppliesDefaults", "./internal/config/test::TestLoadAppHostPrecedence"],
+      "forbid": [],
+      "guard": {},
+      "notes": "部署文档和容器配置仍是保护文件；运行配置测试锁定端口默认值。"
+    },
+    {
+      "id": "KEEPER-14",
+      "title": "自有首页、双语上游文档与图标分离",
+      "priority": "P2",
+      "contract": "中文首页说明自有改进及使用位置；上游英文说明存档为 README-source.md，上游中文说明独立保留，fork 图标及角标留存。",
+      "surface": ["README.md", "README-source.md", "README.zh.md", "Keeper logo and EX badge"],
+      "files": ["README.md", "README-source.md", "README.zh.md", "assets/keeper-logo-light.svg", "assets/keeper-logo-dark.svg", "ex-badge.svg"],
+      "tests": ["./internal/forkcontract::TestForkReadmeKeepsUpstreamDocumentationAndBrandSeparate"],
+      "forbid": [],
+      "guard": {},
+      "notes": "离线检查首页与上游说明中英文分离、自有说明锚点及品牌资源；不访问 GitHub About。Keeper #124 全量命令见 docs/fork/verification.md；候选实测耗时、lint 结果与日志路径记录在该提交的本地 Git note（refs/notes/spec104-124-keeper），避免为记录结果改写已测试的提交。"
+    }
+  ]
+}
