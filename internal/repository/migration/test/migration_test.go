@@ -113,6 +113,7 @@ func TestOrderedMigrationsPreservesExecutionOrder(t *testing.T) {
 		"20261028_plugin_api_key_sources",
 		"20261029_stored_pricing_configuration",
 		"20261029_usage_identity_siwc_fields",
+		"20261127_error_event_upstream_code",
 	}
 	assertStringSlicesEqual(t, want, got)
 }
