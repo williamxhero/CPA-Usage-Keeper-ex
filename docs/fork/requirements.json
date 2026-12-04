@@ -125,12 +125,28 @@
       "title": "保留社区和本地排行榜",
       "priority": "P0",
       "contract": "保留社区和本地榜、管理员参与操作及本地资料编辑。Key Viewer 只读，本地榜默认关闭并受显式开关控制。升级保留本地排行表、头像列及社区身份与本地周期设置。",
-      "surface": ["/api/v1/ranking", "/api/v1/key-ranking/leaderboards", "/api/v1/key-ranking/local/leaderboards", "API_KEY_VIEWER_LOCAL_RANKING_ENABLED", "/key-ranking", "20261009_remove_ranking migration"],
-      "files": ["internal/api/router.go", "internal/app/app.go", "internal/ranking/httpapi/routes.go", "internal/ranking/httpapi/local_routes.go", "internal/repository/migration/20261009_remove_ranking.go", "internal/repository/migration/20260731_local_ranking_stats.go", "internal/repository/migration/20260803_cpa_api_key_local_ranking_avatar.go", "web/src/App.tsx", "web/src/features/key-viewer/navigation.ts", "web/src/pages/KeyRankingPage.tsx"],
-      "tests": ["./internal/forkcontract::TestRankingRoutesRemainMountedAndViewerIsReadOnly", "./internal/forkcontract::TestRankingDataSurvivesUpstreamRetirementMigration", "./internal/app/test::TestAppConstructsAndStartsRankingRunner", "web/src/forkcontract/RankingAvailability.test.tsx::Keeper ranking availability > renders the viewer route and switches to the permitted local leaderboard"],
+      "surface": ["/api/v1/ranking", "/api/v1/key-ranking/leaderboards", "/api/v1/key-ranking/local/leaderboards", "GET /api/v1/auth/session", "POST /api/v1/auth/api-key-login", "API_KEY_VIEWER_LOCAL_RANKING_ENABLED", "/key-ranking", "20261009_remove_ranking migration"],
+      "files": ["internal/api/router.go", "internal/api/auth.go", "internal/app/app.go", "internal/config/config.go", "internal/ranking/httpapi/routes.go", "internal/ranking/httpapi/local_routes.go", "internal/repository/migration/20261009_remove_ranking.go", "internal/repository/migration/20260731_local_ranking_stats.go", "internal/repository/migration/20260803_cpa_api_key_local_ranking_avatar.go", "web/src/App.tsx", "web/src/features/key-viewer/navigation.ts", "web/src/lib/api.ts", "web/src/lib/types.ts", "web/src/pages/KeyRankingPage.tsx"],
+      "tests": [
+        "./internal/forkcontract::TestRankingRoutesRemainMountedAndViewerIsReadOnly",
+        "./internal/forkcontract::TestRankingDataSurvivesUpstreamRetirementMigration",
+        "./internal/app/test::TestAppConstructsAndStartsRankingRunner",
+        "./internal/app/test::TestAppViewerLocalRankingFollowsConfiguredAccess",
+        "web/src/forkcontract/RankingAvailability.test.tsx::Keeper ranking availability > renders the viewer route and switches to the permitted local leaderboard",
+        "web/src/forkcontract/RankingAvailability.test.tsx::Keeper ranking availability > keeps local ranking off when the session does not grant it",
+        "web/src/forkcontract/RankingAvailability.test.tsx::Keeper ranking availability > honors the legacy nested flag only when the root flag is absent",
+        "web/src/forkcontract/RankingAvailability.test.tsx::Keeper ranking availability > rejects malformed session authentication and preserves the real login error",
+        "web/src/forkcontract/RankingAvailability.test.tsx::Keeper ranking availability > does not grant Local after login with malformed session authentication",
+        "web/src/forkcontract/RankingAvailability.test.tsx::Keeper ranking availability > uses the embed login response instead of treating malformed cookie evidence as authenticated",
+        "web/src/forkcontract/RankingAvailability.test.tsx::Keeper ranking availability > hides revoked Local data and ignores a late board until a fresh session grants access",
+        "web/src/forkcontract/RankingAvailability.test.tsx::Keeper ranking availability > clears stale Local rows on denial and keeps Local off when the refreshed root flag is false",
+        "web/src/forkcontract/RankingAvailability.test.tsx::Keeper ranking availability > requires an exact usable viewer ID to restore Local after denial",
+        "web/src/forkcontract/RankingAvailability.test.tsx::Keeper ranking availability > leaves the current viewer on Community when capability refresh returns malformed authentication",
+        "web/src/forkcontract/RankingAvailability.test.tsx::Keeper ranking availability > drops the displayed local board after the server rejects an expired session"
+      ],
       "forbid": ["(?i)\\b(?:DropTable\\(\\s*\"local_ranking_period_stats\"|DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?[\"`]?local_ranking_period_stats\\b)", "\\bdropColumnIfExists\\([^,]+,\\s*\"cpa_api_keys\",\\s*\"local_ranking_avatar_id\""],
       "guard": {},
-      "notes": "1fa6a8f6/bc67abd7：保留 HTTP 路由、实际 App 浏览器路由渲染和升级数据守卫。它们不证明生产的本地榜开关链路：路由夹具直接传 AuthConfig，浏览器夹具在 api_key 内注入开关；现有 appAuthConfig 未传入已配置开关，真实会话又在根部返回 local_ranking_enabled，而浏览器只消费 session.api_key。此既有产品差距不在 #124 守卫改动中修复。"
+      "notes": "1fa6a8f6/bc67abd7：保留直接传 AuthConfig 的 HTTP 路由守卫、排行 runner 与升级数据守卫。#124 续办：真实 App 从环境配置经登录与 session 根字段到 HTTP 路由，覆盖默认／显式关闭、开启后只读、全局鉴权关闭、未登录／错误角色／已删除 Key，并验证合成榜单。Web 渲染真实 App，仅替换 HTTP：会话根开关优先，仅缺失时兼容 api_key 内旧字段；鉴权须为布尔 true。当前本地榜 403/404 时清除旧榜并回到社区，忽略过时响应；仅凭新会话的有效且完全匹配的 Viewer ID 与授权恢复入口，不自动重取本地榜；401 结束会话。定向 RED/GREEN 与全量命令的证据来源见 docs/fork/verification.md；不是 #126 回退证明。"
     },
     {
       "id": "KEEPER-12",
