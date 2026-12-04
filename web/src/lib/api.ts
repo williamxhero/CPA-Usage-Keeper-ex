@@ -238,7 +238,7 @@ export async function getSession(signal?: AbortSignal): Promise<AuthSessionRespo
     await parseApiError(response, `Failed to load auth session: ${response.status}`)
   }
   const session = await response.json()
-  if (isCPAMCEmbed() && !session.authenticated) {
+  if (isCPAMCEmbed() && session?.authenticated !== true) {
     clearEmbedSessionToken()
   }
   return session
@@ -269,7 +269,7 @@ async function activateEmbedSessionFallback(response: Response): Promise<void> {
   const payload = await readEmbedLoginResponse(response)
   if (!payload.session_token) return
   const session = await getSession()
-  if (!session.authenticated) {
+  if (session?.authenticated !== true) {
     storeEmbedSessionToken(payload.session_token)
   }
 }

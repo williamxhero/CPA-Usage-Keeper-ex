@@ -39,9 +39,16 @@ export interface KeyRankingPageProps {
   localRankingEnabled?: boolean;
   onNavigate: (path: KeyViewerPath) => void;
   onAuthRequired?: () => void;
+  onLocalRankingDenied?: () => void;
 }
 
-export function KeyRankingPage({ apiKey, localRankingEnabled: allowed = apiKey?.local_ranking_enabled, onNavigate, onAuthRequired }: KeyRankingPageProps) {
+export function KeyRankingPage({
+  apiKey,
+  localRankingEnabled: allowed = apiKey?.local_ranking_enabled,
+  onNavigate,
+  onAuthRequired,
+  onLocalRankingDenied,
+}: KeyRankingPageProps) {
   const { t, i18n } = useTranslation();
   const localRankingEnabled = allowed === true;
   const [scope, setScope] = useState<RankingScope>('community');
@@ -98,6 +105,12 @@ export function KeyRankingPage({ apiKey, localRankingEnabled: allowed = apiKey?.
         onAuthRequired?.();
         return;
       }
+      if (effectiveScope === 'local' && loadError instanceof RankingApiError && (loadError.status === 403 || loadError.status === 404)) {
+        beginSelectionChange();
+        setScope('community');
+        onLocalRankingDenied?.();
+        return;
+      }
       // 中心明确撤下当前周期时不能继续展示旧榜单；临时刷新失败仍保留已有内容。
       if (
         loadError instanceof RankingApiError
@@ -113,7 +126,7 @@ export function KeyRankingPage({ apiKey, localRankingEnabled: allowed = apiKey?.
         setLoading(false);
       }
     }
-  }, [effectiveScope, metric, onAuthRequired, period]);
+  }, [beginSelectionChange, effectiveScope, metric, onAuthRequired, onLocalRankingDenied, period]);
 
   useEffect(() => {
     void loadLeaderboard();

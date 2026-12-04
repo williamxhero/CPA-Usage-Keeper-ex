@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import './index.css';
 import './App.css';
@@ -58,6 +58,7 @@ function App() {
   const [authState, setAuthState] = useState<AuthState>('checking');
   const [authRole, setAuthRole] = useState<AuthRole | null>(null);
   const [session, setSession] = useState<AuthSessionResponse>();
+  const localRankingRefresh = useRef<AbortController | null>(null);
   const sessionAPIKey = session?.api_key;
   const [keyViewerPath, setKeyViewerPath] = useState<KeyViewerPath>(getInitialKeyViewerPath);
   const [adminLoginErrorKey, setAdminLoginErrorKey] = useState('');
@@ -68,6 +69,7 @@ function App() {
   const isEmbeddedInCPAMC = isCPAMCEmbed();
 
   const clearSession = useCallback(() => {
+    localRankingRefresh.current?.abort();
     clearEmbedSessionToken();
     clearUsageStats();
     setAuthState('unauthenticated');
@@ -76,8 +78,8 @@ function App() {
   }, [clearUsageStats]);
 
   const applySession = useCallback((session: Awaited<ReturnType<typeof getSession>>) => {
-    setOIDCLoginEnabled(Boolean(session.oidc_login_enabled));
-    if (!session.authenticated) {
+    setOIDCLoginEnabled(Boolean(session?.oidc_login_enabled));
+    if (session?.authenticated !== true) {
       clearSession();
       return;
     }
@@ -86,17 +88,50 @@ function App() {
     setSession(session);
   }, [clearSession]);
 
-  const loadSession = useCallback(async () => {
-    const session = await getSession();
-    applySession(session);
+  const loadSession = useCallback(async (signal?: AbortSignal) => {
+    const session = await getSession(signal);
+    if (!signal?.aborted) applySession(session);
     return session;
   }, [applySession]);
 
   useEffect(() => {
-    void loadSession().catch(() => {
-      clearSession();
+    const controller = new AbortController();
+    void loadSession(controller.signal).catch(() => {
+      if (!controller.signal.aborted) clearSession();
     });
+    return () => {
+      controller.abort();
+      localRankingRefresh.current?.abort();
+    };
   }, [clearSession, loadSession]);
+
+  const handleLocalRankingDenied = useCallback(async () => {
+    localRankingRefresh.current?.abort();
+    const controller = new AbortController();
+    localRankingRefresh.current = controller;
+    // The cached grant is no longer usable, including after navigating away and back.
+    setSession((current) => current && { ...current, local_ranking_enabled: false });
+    try {
+      const fresh = await getSession(controller.signal);
+      if (controller.signal.aborted) return;
+      if (fresh?.authenticated === false) {
+        clearSession();
+        return;
+      }
+      if (fresh?.authenticated !== true || fresh.role !== 'api_key_viewer') return;
+      const allowed = fresh.local_ranking_enabled === undefined
+        ? fresh.api_key?.local_ranking_enabled
+        : fresh.local_ranking_enabled;
+      // Refresh only this capability, not the active login or viewer identity.
+      setSession((current) => current?.role === 'api_key_viewer' && current.api_key?.id === fresh.api_key?.id
+        ? { ...current, local_ranking_enabled: allowed === true }
+        : current);
+    } catch (error) {
+      if (!controller.signal.aborted && error instanceof ApiError && error.status === 401) clearSession();
+    } finally {
+      if (localRankingRefresh.current === controller) localRankingRefresh.current = null;
+    }
+  }, [clearSession]);
 
   useEffect(() => {
     const current = new URL(window.location.href);
@@ -125,7 +160,7 @@ function App() {
     try {
       await login(password);
       const session = await loadSession();
-      if (!session.authenticated) {
+      if (session?.authenticated !== true) {
         setAdminLoginErrorKey('auth.login_failed');
         clearSession();
         return;
@@ -154,7 +189,7 @@ function App() {
     try {
       await loginWithCPAAPIKey(apiKey);
       const session = await loadSession();
-      if (!session.authenticated || session.role !== 'api_key_viewer') {
+      if (session?.authenticated !== true || session.role !== 'api_key_viewer') {
         setAPIKeyLoginError(t('auth.api_key_login_failed'));
         clearSession();
         return;
@@ -208,7 +243,13 @@ function App() {
     page = keyViewerPath === '/key-analysis'
       ? <KeyAnalysisPage apiKey={sessionAPIKey} onNavigate={handleKeyViewerNavigate} onAuthRequired={clearSession} />
       : keyViewerPath === '/key-ranking'
-        ? <KeyRankingPage apiKey={sessionAPIKey} localRankingEnabled={session?.local_ranking_enabled} onNavigate={handleKeyViewerNavigate} onAuthRequired={clearSession} />
+        ? <KeyRankingPage
+            apiKey={sessionAPIKey}
+            localRankingEnabled={session?.local_ranking_enabled}
+            onNavigate={handleKeyViewerNavigate}
+            onAuthRequired={clearSession}
+            onLocalRankingDenied={handleLocalRankingDenied}
+          />
         : keyViewerPath === '/key-pricing'
           ? <KeyPricingPage apiKey={sessionAPIKey} onNavigate={handleKeyViewerNavigate} onAuthRequired={clearSession} />
           : <KeyOverviewPage page={keyViewerPath === '/key-realtime' ? 'realtime' : 'overview'} apiKey={sessionAPIKey} onNavigate={handleKeyViewerNavigate} onAuthRequired={clearSession} />;
