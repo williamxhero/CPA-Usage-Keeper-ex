@@ -119,11 +119,14 @@ function App() {
         return;
       }
       if (fresh?.authenticated !== true || fresh.role !== 'api_key_viewer') return;
+      const freshViewerID = fresh.api_key?.id;
+      // Reject unusable IDs without normalizing them for comparison.
+      if (typeof freshViewerID !== 'string' || freshViewerID.trim() === '') return;
       const allowed = fresh.local_ranking_enabled === undefined
         ? fresh.api_key?.local_ranking_enabled
         : fresh.local_ranking_enabled;
       // Refresh only this capability, not the active login or viewer identity.
-      setSession((current) => current?.role === 'api_key_viewer' && current.api_key?.id === fresh.api_key?.id
+      setSession((current) => current?.role === 'api_key_viewer' && current.api_key?.id === freshViewerID
         ? { ...current, local_ranking_enabled: allowed === true }
         : current);
     } catch (error) {

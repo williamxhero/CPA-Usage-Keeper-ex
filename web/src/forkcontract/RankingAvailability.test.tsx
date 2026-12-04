@@ -220,6 +220,56 @@ describe('Keeper ranking availability', () => {
     });
   });
 
+  it('requires an exact usable viewer ID to restore Local after denial', async () => {
+    const scenarios = [
+      ['both IDs absent', undefined, undefined, 'api_key_viewer', false],
+      ['current ID absent', undefined, '42', 'api_key_viewer', false],
+      ['fresh ID absent', '42', undefined, 'api_key_viewer', false],
+      ['null IDs', null, null, 'api_key_viewer', false],
+      ['numeric IDs', 42, 42, 'api_key_viewer', false],
+      ['empty IDs', '', '', 'api_key_viewer', false],
+      ['blank IDs', ' \t', ' \t', 'api_key_viewer', false],
+      ['different viewer', '42', '7', 'api_key_viewer', false],
+      ['IDs match only after trimming', '42', ' 42 ', 'api_key_viewer', false],
+      ['matching ID with wrong role', '42', '42', 'admin', false],
+      ['matching usable viewer ID', '42', '42', 'api_key_viewer', true],
+    ] as const;
+
+    for (const [label, currentID, freshID, freshRole, canRestore] of scenarios) {
+      const current = { ...allowedSession, api_key: { ...viewerSession.api_key, id: currentID } };
+      const fresh = { ...allowedSession, role: freshRole, api_key: { id: freshID, display_key: 'sk-*********654321' } };
+      const refreshedSession = Promise.withResolvers<Response>();
+      let denied = false;
+
+      await withViewer(current, async (container, requested) => {
+        // Legacy IDs do not stop an initially granted viewer from selecting Local.
+        const local = localControl(container);
+        expect(local, label).toBeDefined();
+        await act(async () => local!.click());
+        expect(container.textContent, label).toContain('Fixture Local');
+
+        denied = true;
+        const beforeDenial = requested.length;
+        await refresh(container);
+        expect(requested.slice(beforeDenial).some((url) => url.pathname === sessionPath), label).toBe(true);
+        expect(localControl(container), label).toBeUndefined();
+        await act(async () => refreshedSession.resolve(Response.json(fresh)));
+
+        expect(container.textContent, label).toContain('Fixture Community');
+        expect(container.textContent, label).toContain(viewerSession.api_key.display_key);
+        expect(container.textContent, label).not.toContain('Fixture Local');
+        if (canRestore) {
+          expect(localControl(container)?.getAttribute('aria-pressed'), label).toBe('false');
+        } else {
+          expect.soft(localControl(container), label).toBeUndefined();
+        }
+      }, {
+        [sessionPath]: () => denied ? refreshedSession.promise : Response.json(current),
+        [localPath]: () => denied ? new Response(null, { status: 403 }) : Response.json(fixtureBoard('42', 'Fixture Local')),
+      });
+    }
+  });
+
   it('leaves the current viewer on Community when capability refresh returns malformed authentication', async () => {
     let denied = false;
     await withViewer(allowedSession, async (container) => {
