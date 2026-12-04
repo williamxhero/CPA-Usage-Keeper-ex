@@ -146,13 +146,17 @@ func registerUsageEventsLiveRoute(router gin.IRoutes, usage service.UsageProvide
 				last := page.Events[len(page.Events)-1]
 				next = encodeUsageEventsCursor(last.Timestamp, last.ID)
 			}
-			stream.open()
-			return stream.send("snapshot", gin.H{
+			payload := gin.H{
 				"events": events, "total_count": page.TotalCount,
 				"page": page.Page, "page_size": page.PageSize, "total_pages": page.TotalPages,
 				"next_cursor": next, "has_more": page.HasMore, "range_start": liveBounds(filter).RangeStart,
 				"range_end": liveBounds(filter).RangeEnd, "end_exclusive": filter.EndExclusive, "snapshot_at": timeutil.FormatStorageTime(now),
-			})
+			}
+			if page.PricingSnapshotID != "" {
+				payload["pricing_snapshot_id"] = page.PricingSnapshotID
+			}
+			stream.open()
+			return stream.send("snapshot", payload)
 		})
 		if err != nil {
 			if errors.Is(err, errLiveBusy) {

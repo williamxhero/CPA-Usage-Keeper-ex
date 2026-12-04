@@ -101,12 +101,12 @@
       "title": "持久化用量视图与定价快照一致性",
       "priority": "P0",
       "contract": "stored 概览、对比、事件和导出只读已持久化的费用事实，不触发重算；区间、游标和费用对完整性保持一致。当前费用响应使用同一快照，混合快照不伪装成单一快照。",
-      "surface": ["GET /api/v1/usage/stored/overview", "GET /api/v1/usage/stored/comparisons", "GET /api/v1/usage/stored/events", "GET /api/v1/usage/stored/events/export"],
-      "files": ["internal/api/router.go", "internal/api/stored_usage_overview.go", "internal/api/stored_usage_comparisons.go", "internal/api/stored_usage_events.go", "internal/repository/usage_window_stats.go", "web/src/utils/usage/pricingSnapshot.ts"],
-      "tests": ["./internal/forkcontract::TestStoredViewsKeepHistoricalPriceAfterCurrentPriceChange", "./internal/repository/test::TestStoredOverviewCurrentNineToNinetyAndReadOnly", "./internal/api/test::TestStoredHTTPPagingFiltersAuthIntentAndPermits", "web/src/utils/usage/test/pricingSnapshot.test.ts::pricing snapshot compatibility > allows unchanged IDs and rejects cross-snapshot or internally mixed pages"],
+      "surface": ["GET /api/v1/usage/stored/overview", "GET /api/v1/usage/stored/comparisons", "GET /api/v1/usage/stored/events", "GET /api/v1/usage/stored/events/export", "GET /api/v1/usage/events", "GET /api/v1/usage/events/live"],
+      "files": ["internal/api/router.go", "internal/api/stored_usage_overview.go", "internal/api/stored_usage_comparisons.go", "internal/api/stored_usage_events.go", "internal/repository/usage_window_stats.go", "web/src/utils/usage/pricingSnapshot.ts", "internal/api/usage_events.go", "internal/api/usage_events_live.go"],
+      "tests": ["./internal/forkcontract::TestStoredViewsKeepHistoricalPriceAfterCurrentPriceChange", "./internal/repository/test::TestStoredOverviewCurrentNineToNinetyAndReadOnly", "./internal/api/test::TestStoredHTTPPagingFiltersAuthIntentAndPermits", "web/src/utils/usage/test/pricingSnapshot.test.ts::pricing snapshot compatibility > allows unchanged IDs and rejects cross-snapshot or internally mixed pages", "./internal/api/test::TestUsageEventsLiveSnapshotMatchesJSONPricingID", "web/src/pages/test/PricingSnapshotCoherence.test.tsx::admin overview pricing snapshot coherence > pins the related request page to query-current Overview/comparisons and explicitly refreshes all costs"],
       "forbid": ["(?m)^\\s*registerUsageEventsRoute\\(adminProtected,[^\\r\\n]*\\)\\s*\\r?\\n[ \\t]*registerUsageEventsLiveRoute\\(adminProtected,"],
       "guard": {},
-      "notes": "forbid 锁定上游路由表里 current events 与 live 紧邻、缺失 stored 挂载块的形态；独立 HTTP 守卫逐个请求 stored 路径。既有 Web 基线仍红：固定旧日期离开请求页 90 天窗口后不再是同查询；即使固定时钟保住同查询，真实空 SSE snapshot 未传页级 pricing_snapshot_id，不能以夹具注入该字段证明一致性通知。"
+      "notes": "forbid 仍捕获 current events 与 live 紧邻、缺失 stored 挂载块的上游路由形态；原 stored 守卫保留。服务端证据：CPA .worktrees/spec104-124-sse/evidence 的 go-red（退出 1，有行和空页的 SSE 首帧缺 ID）与 go-green-exact（35b5a7105f9f893f036544f410a823cb5bb67a76，退出 0，3/3）；真实 loopback HTTP 对同查询比较 JSON 与初始 SSE snapshot，有行和空页的页级 pricing_snapshot_id 一致，且无 ID 时 SSE 省略字段。本轮未重跑未改动的 Go。Web/L1 证据：CPA .worktrees/spec104-124-sse-mapping/evidence 的 red-l1-proposed-mapping（退出 1，仅动态 KEEPER-09 节点无法发现）、green-web-lookup（Found 与 HasMarker 均为 true）和 web-focused（退出 0，仅执行该字面量用例，1 通过、23 按名称过滤）。Web 用原 SSE 夹具渲染同窗口、同 key 的空页快照不一致提示：只固定 Date，保留真实计时器，不自动重取，显式刷新后费用一致且提示消失；不证明服务器生成字段，不是全量门禁或回退证明。"
     },
     {
       "id": "KEEPER-10",
