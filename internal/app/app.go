@@ -352,6 +352,8 @@ func appAuthConfig(cfg config.Config) api.AuthConfig {
 		BasePath:             cfg.AppBasePath,
 		FrameAncestorOrigins: frameAncestorOrigins(cfg),
 		TrustedProxyCIDRs:    cfg.TrustedProxyCIDRs,
+		// With auth disabled there is no authenticated API Key Viewer.
+		APIKeyViewerLocalRankingEnabled: cfg.AuthEnabled && cfg.APIKeyViewerLocalRankingEnabled,
 	}
 }
 

@@ -14,6 +14,7 @@ export interface AuthSessionResponse {
   oidc_login_enabled?: boolean
   role?: AuthRole
   api_key?: AuthSessionAPIKeySummary
+  local_ranking_enabled?: boolean
 }
 
 export type AuthManagedSessionKind = 'admin' | 'api_key'

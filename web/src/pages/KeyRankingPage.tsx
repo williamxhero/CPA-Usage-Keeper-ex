@@ -36,13 +36,14 @@ const formatDateTime = (value: string, language: string): string => {
 
 export interface KeyRankingPageProps {
   apiKey?: AuthSessionAPIKeySummary;
+  localRankingEnabled?: boolean;
   onNavigate: (path: KeyViewerPath) => void;
   onAuthRequired?: () => void;
 }
 
-export function KeyRankingPage({ apiKey, onNavigate, onAuthRequired }: KeyRankingPageProps) {
+export function KeyRankingPage({ apiKey, localRankingEnabled: allowed = apiKey?.local_ranking_enabled, onNavigate, onAuthRequired }: KeyRankingPageProps) {
   const { t, i18n } = useTranslation();
-  const localRankingEnabled = apiKey?.local_ranking_enabled === true;
+  const localRankingEnabled = allowed === true;
   const [scope, setScope] = useState<RankingScope>('community');
   const effectiveScope: RankingScope = localRankingEnabled && scope === 'local' ? 'local' : 'community';
   const [period, setPeriod] = useState<RankingPeriod>('today');

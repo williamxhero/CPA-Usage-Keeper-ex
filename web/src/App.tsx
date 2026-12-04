@@ -4,7 +4,7 @@ import './index.css';
 import './App.css';
 import './embed/cpamcEmbed.css';
 import { ApiError, appPath, clearEmbedSessionToken, getSession, login, loginWithCPAAPIKey, startOIDCLogin } from './lib/api';
-import type { AuthRole, AuthSessionAPIKeySummary } from './lib/types';
+import type { AuthRole, AuthSessionResponse } from './lib/types';
 import { AppFooter } from './components/AppFooter';
 import { isKeyViewerPath, type KeyViewerPath } from './features/key-viewer';
 import { KeyAnalysisPage } from './pages/KeyAnalysisPage';
@@ -57,7 +57,8 @@ function App() {
   const { t } = useTranslation();
   const [authState, setAuthState] = useState<AuthState>('checking');
   const [authRole, setAuthRole] = useState<AuthRole | null>(null);
-  const [sessionAPIKey, setSessionAPIKey] = useState<AuthSessionAPIKeySummary | undefined>();
+  const [session, setSession] = useState<AuthSessionResponse>();
+  const sessionAPIKey = session?.api_key;
   const [keyViewerPath, setKeyViewerPath] = useState<KeyViewerPath>(getInitialKeyViewerPath);
   const [adminLoginErrorKey, setAdminLoginErrorKey] = useState('');
   const [apiKeyLoginError, setAPIKeyLoginError] = useState('');
@@ -71,7 +72,7 @@ function App() {
     clearUsageStats();
     setAuthState('unauthenticated');
     setAuthRole(null);
-    setSessionAPIKey(undefined);
+    setSession(undefined);
   }, [clearUsageStats]);
 
   const applySession = useCallback((session: Awaited<ReturnType<typeof getSession>>) => {
@@ -82,7 +83,7 @@ function App() {
     }
     setAuthState('authenticated');
     setAuthRole(session.role ?? 'admin');
-    setSessionAPIKey(session.api_key);
+    setSession(session);
   }, [clearSession]);
 
   const loadSession = useCallback(async () => {
@@ -207,7 +208,7 @@ function App() {
     page = keyViewerPath === '/key-analysis'
       ? <KeyAnalysisPage apiKey={sessionAPIKey} onNavigate={handleKeyViewerNavigate} onAuthRequired={clearSession} />
       : keyViewerPath === '/key-ranking'
-        ? <KeyRankingPage apiKey={sessionAPIKey} onNavigate={handleKeyViewerNavigate} onAuthRequired={clearSession} />
+        ? <KeyRankingPage apiKey={sessionAPIKey} localRankingEnabled={session?.local_ranking_enabled} onNavigate={handleKeyViewerNavigate} onAuthRequired={clearSession} />
         : keyViewerPath === '/key-pricing'
           ? <KeyPricingPage apiKey={sessionAPIKey} onNavigate={handleKeyViewerNavigate} onAuthRequired={clearSession} />
           : <KeyOverviewPage page={keyViewerPath === '/key-realtime' ? 'realtime' : 'overview'} apiKey={sessionAPIKey} onNavigate={handleKeyViewerNavigate} onAuthRequired={clearSession} />;
