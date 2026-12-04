@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+/* fork-requirement: KEEPER-09 */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -37,6 +38,9 @@ for (const viewer of ['admin', 'key'] as const) describe(`${viewer} overview pri
   const render = async () => { await act(async () => root.render(viewer === 'admin' ? <UsagePage /> : <KeyOverviewPage onNavigate={() => undefined} />)) }
 
   beforeEach(async () => {
+    // Keep the fixed custom range inside Request Events' 90-day window without faking stream timers.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-09-15T12:00:00Z'))
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     await i18n.changeLanguage('en')
     localStorage.clear()
@@ -62,6 +66,7 @@ for (const viewer of ['admin', 'key'] as const) describe(`${viewer} overview pri
     container.remove()
     useUsageStatsStore.getState().clearUsageStats()
     localStorage.clear()
+    vi.useRealTimers()
   })
 
   it('compares only settled results, offers an explicit bounded refresh, and preserves custom range/timezone/key', async () => {
@@ -108,12 +113,22 @@ for (const viewer of ['admin', 'key'] as const) describe(`${viewer} overview pri
     await act(async () => container.querySelector<HTMLAnchorElement>('[data-dashboard-toolbar] a[href="/request-events"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })))
     expect(container.querySelector('[data-pricing-snapshot-notice]')).not.toBeNull()
     expect(api.fetchUsageEvents).toHaveBeenCalledTimes(1)
+    expect(overviewAPI).toHaveBeenCalledTimes(1)
+    expect(api.fetchUsageOverviewComparisons).toHaveBeenCalledTimes(1)
+    const range = expect.objectContaining({ range: 'custom', unit: 'day', start: '2026-09-01', end: '2026-09-02' })
+    const assertSameQuery = () => {
+      expect(overviewAPI).toHaveBeenLastCalledWith(range, expect.any(AbortSignal), '11')
+      expect(api.fetchUsageOverviewComparisons).toHaveBeenLastCalledWith(range, expect.objectContaining({ apiKeyId: '11' }))
+      expect(api.openUsageEventsLive).toHaveBeenLastCalledWith(range, expect.objectContaining({ apiKeyId: '11' }), expect.any(AbortSignal))
+    }
+    assertSameQuery()
     overviewAPI.mockResolvedValue(overview('b'))
     api.fetchUsageOverviewComparisons.mockResolvedValue(comparisons('b'))
     await act(async () => container.querySelector<HTMLButtonElement>('[data-pricing-snapshot-notice] button')!.click())
     expect(overviewAPI).toHaveBeenCalledTimes(2)
     expect(api.fetchUsageOverviewComparisons).toHaveBeenCalledTimes(2)
     expect(api.fetchUsageEvents).toHaveBeenCalledTimes(2)
+    assertSameQuery()
     expect(container.querySelector('[data-pricing-snapshot-notice]')).toBeNull()
     expect(localStorage.getItem(storageKey)).toBe(customRange)
     expect(localStorage.getItem('cli-proxy-usage-api-key-filter-v1')).toBe('11')
