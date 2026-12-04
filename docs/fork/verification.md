@@ -29,4 +29,23 @@ By default, Vite empties `web/dist`, which contains a tracked `.gitkeep`. Use a 
 - **KEEPER-11:** Retained guards cover removal of HTTP/browser routes and destructive migration of populated data. The router fixture supplies `AuthConfig` directly; the separate real App test loads the environment, signs in through HTTP with synthetic keys, and checks the session root and board authorization without changing roles or ranking data. The real App Web render replaces only HTTP and consumes the public root flag (explicit false wins; only absence permits the legacy nested flag). A current Local denial clears the board and rejects stale responses. Regrant requires a strictly authenticated API-key viewer, a nonblank exact matching viewer ID, and fresh capability; it restores the control, not the cached board. The expired-session 401 still signs out. Historical `final-go-targeted` passed 11 named tests plus subtests, `final-focused-web` passed 137 cases before the identity follow-up, and that follow-up's `red-identity` failed on unusable IDs before `final-ranking-availability` passed 11/11. Receipts: CPA `.worktrees/spec104-124-{ranking,ranking-webfix,ranking-identity}/evidence/`.
 - **Original full run (`4116716a00734e869ba47e9df493f8d7e5037deb`):** Go exited 1 (239.06 s, ordered migration expectation); Vitest exited 1 (75.66 s, 2,153/2,154, admin pricing-snapshot notice). Both reproduced on the exact earlier base. Lint exited 0 (45.72 s, one existing `UsagePage.tsx:869` hook dependency warning), typecheck exited 0 (24.76 s), and corrected direct Vite build exited 0 (6.30 s, after an npm argument-forwarding failure). The migration expectation was corrected separately with focused proof; the prior Web red included out-of-window fixture time and was not evidence of the SSE wire field by itself. See CPA `.worktrees/spec104-124-baseline/evidence/recovery.md`, KEEPER-14 historical notes, and `git notes --ref=spec104-124-keeper show 4116716a00734e869ba47e9df493f8d7e5037deb` for original receipts.
 
+## First acceptance (2026-12-04 UTC)
+
+The full run used checkpoint `95e2d6561cace200d018f6f81d81663a64cf969d`, tree `a2b75bcdcaabbcd59363e9788a222ca70b74ee43`, on isolated merge `a15d45490696324ccdc8ef4573d762bd06ab440b` (tree `2916e2049b5cb9a6d36ec18ea00ca738e536f201`). This result-only update does not change product, tests, lockfile, or mapped nodes; the full suite was not repeated. Toolchain: Windows amd64, Go 1.27.0 with CGO and GCC 16.1.0, Node 24.19.0 / npm 11.17.0.
+
+| Check | Exit | Wall time | Result |
+| --- | ---: | ---: | --- |
+| Scoped render / read-only L1 / version check (checkpoint) | 0 each | 10.907 / 9.457 / 1.820 s | 14 active, 0 retired; `2.1.1+1.2.2`, no writes by version check |
+| Private offline npm install | 0 | 7.049 s | Normal local `web/node_modules`, no junction |
+| Go package collection | 0 | 27.442 s | 83 packages: 45 with tests, 38 without |
+| Full Go | 0 | 443.955 s | 45 test packages passed; 2,488 top-level passes, 5 top-level skips; 6,983 passes and 7 skips including subtests, zero failures |
+| Full Vitest | 0 | 58.402 s | 242 files, 2,164 passes, zero skips/failures; JSON reporter collected every case. One unchanged pricing integration fixture emitted non-failing `ECONNRESET` stderr. |
+| Full ESLint | 0 | 28.497 s | 0 errors, one existing `react-hooks/exhaustive-deps` warning at `UsagePage.tsx:869` |
+| Typecheck | 0 | 11.968 s | `tsc --noEmit` |
+| Build | 0 | 3.938 s | Outside-checkout output; Vite warned about external output and chunk size. `web/dist/.gitkeep` unchanged. |
+
+Serial collection and gates took 574.320 s. All **52 mapped nodes** executed and passed (0 FAIL, 0 SKIP, 0 UNRUN). The seven built-in Go skips are Windows/Linux/POSIX prerequisites, including two Docker healthcheck shell subtests; no skip was added or waived. Playwright E2E, Docker runtime and live/online authentication were not run; they are not counted as passes. The two historical reds did not recur, and no other product behavior was changed.
+
+Local evidence: CPA `.worktrees/spec104-124-final/evidence/` contains `go-full.stdout.log` (Go JSON), `web-collection.json`, `mappings.tsv`, `summary.json`, `build-writes.json`, checkpoint/final tree attestations, and per-command stdout, stderr, argv, exit, timing, and drained Windows Job receipts. The six generated build files stayed in sibling `web-build/`.
+
 These are Keeper-only checks, not the #125 five-repository gate or a #126 revert-proof batch. `guard.verified` stays unset.

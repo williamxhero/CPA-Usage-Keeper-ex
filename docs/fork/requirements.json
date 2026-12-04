@@ -182,7 +182,7 @@
       "tests": ["./internal/forkcontract::TestForkReadmeKeepsUpstreamDocumentationAndBrandSeparate"],
       "forbid": [],
       "guard": {},
-      "notes": "离线检查首页与上游说明中英文分离、自有说明锚点及品牌资源；不访问 GitHub About。#124 原候选 4116716a00734e869ba47e9df493f8d7e5037deb 实测（非本次重跑）：go test -count=1 -json ./cmd/... ./internal/...，239.06 秒，退出 1（迁移顺序基线红）；npm --prefix ./web run test，75.66 秒，退出 1（2153/2154，PricingSnapshotCoherence）；npm --prefix ./web run lint，45.72 秒，退出 0（0 error，UsagePage.tsx:869 一条既有 react-hooks/exhaustive-deps warning）。本次定向迁移顺序和旧行保留通过，Web coherence 文件仍 23/24；未重跑全量。命令见 docs/fork/verification.md，原始收据见本地 Git note refs/notes/spec104-124-keeper。"
+      "notes": "离线检查首页与上游说明中英文分离、自有说明锚点及品牌资源；不访问 GitHub About。#124 原候选 4116716a00734e869ba47e9df493f8d7e5037deb 实测（非本次重跑）：go test -count=1 -json ./cmd/... ./internal/...，239.06 秒，退出 1（迁移顺序基线红）；npm --prefix ./web run test，75.66 秒，退出 1（2153/2154，PricingSnapshotCoherence）；npm --prefix ./web run lint，45.72 秒，退出 0（0 error，UsagePage.tsx:869 一条既有 react-hooks/exhaustive-deps warning）。历史定向恢复通过迁移顺序和旧行保留；当时 Web coherence 仍 23/24。最终 Keeper-only 检查点 95e2d6561cace200d018f6f81d81663a64cf969d：go test -count=1 -json ./cmd/... ./internal/...，443.955 秒，退出 0（2488 顶层用例通过，含子测试共 7 SKIP，零失败）；npm --prefix ./web run test（默认及 JSON 报告），58.402 秒，退出 0（242 文件、2164 用例全过）；npm --prefix ./web run lint，28.497 秒，退出 0（0 error、同一条既有 warning）；typecheck 11.968 秒、外部 outDir build 3.938 秒，均退出 0。52/52 登记节点实际执行并通过。命令、未运行范围和证据路径见 docs/fork/verification.md；原始候选收据见本地 Git note refs/notes/spec104-124-keeper。"
     }
   ]
 }
