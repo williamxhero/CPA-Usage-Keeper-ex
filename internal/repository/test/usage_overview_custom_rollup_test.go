@@ -69,8 +69,8 @@ func TestCustomOverviewRollupQueryProjectsAndGroupsOnlyCardDimensions(t *testing
 	if current.Usage.TotalRequests != 1 || current.Usage.TotalTokens != 10 {
 		t.Fatalf("current card facts changed: %+v", current.Usage)
 	}
-	if query := findOverviewRollupQuery(t, *queries, "usage_overview_hourly_stats"); !strings.Contains(query, "model_alias") {
-		t.Fatalf("current prices lost their model/alias projection: %s", query)
+	if query := findOverviewRollupQuery(t, *queries, "usage_overview_hourly_stats"); !strings.Contains(query, "api_group_key") || !strings.Contains(query, "service_tier") || !strings.Contains(query, "reasoning_effort") || strings.Contains(query, "model_alias") {
+		t.Fatalf("current prices lost their six-dimension projection: %s", query)
 	}
 	// Historical card fees need only bucket grouping, not pricing dimensions.
 	// Exercise the actual stored reader instead of dropping current valuation.

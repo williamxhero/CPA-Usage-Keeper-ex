@@ -297,37 +297,9 @@ func sumRawUsageWindowTokenStats(db *gorm.DB, authIndex string, start time.Time,
 }
 
 func sumHourlyUsageWindowTokenStats(db *gorm.DB, authIndex string, start time.Time, end time.Time, resolver pricing.Resolver) ([]usageWindowTokenStats, error) {
-	if resolver.HasPricingOverrides() {
-		return loadPricedHourlyUsageWindowRows(db, authIndex, start, end, resolver)
-	}
-	// Overview hourly stats are six-dimension only; keep model + service_tier +
-	// reasoning_effort and leave missing alias/response/endpoint/executor empty.
-	dimensions := []string{"model", "service_tier", "reasoning_effort"}
-	selectClause := strings.Join(dimensions, ", ") + ", COALESCE(SUM(total_tokens), 0) AS total_tokens, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens, COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens, COALESCE(SUM(cache_creation_tokens), 0) AS cache_creation_tokens"
-	// hourly 查询直接读取 overview 已经维护好的小时增量表。
-	query := db.Model(&entities.UsageOverviewHourlyStat{}).
-		// SELECT 中聚合 token/cost 需要的字段，保持和 raw 查询返回结构一致。
-		Select(selectClause).
-		// auth_index + bucket_start 范围可以使用现有 hourly auth_bucket 索引。
-		Where("auth_index = ? AND bucket_start >= ? AND bucket_start < ?", authIndex, timeutil.FormatStorageTime(start), timeutil.FormatStorageTime(end)).
-		// 按 model 分组保留现有聚合边界，后续 cost 先按真实 model、再按 alias 回退。
-		Group(strings.Join(dimensions, ", "))
-	// rows 只承接聚合后的少量 model 行。
-	var rows []usageWindowTokenStats
-	// 执行 hourly 聚合查询。
-	if err := query.Scan(&rows).Error; err != nil {
-		// 包装 hourly 查询错误，保留调用上下文。
-		return nil, fmt.Errorf("sum hourly usage window stats: %w", err)
-	}
-	for index := range rows {
-		rows[index].AuthIndex = authIndex
-		rows[index].ReferenceProjected = true
-	}
-	references, err := loadHourlyUsageWindowReferenceRows(db, authIndex, start, end, resolver)
-	if err != nil {
-		return nil, err
-	}
-	return append(rows, references...), nil
+	// Six-dimension hourly stats omit model_alias; always price through retained
+	// evidence so baseline alias valuation stays available without overrides.
+	return loadPricedHourlyUsageWindowRows(db, authIndex, start, end, resolver)
 }
 
 func mergeUsageWindowTokenStats(merged map[usageWindowTokenStatsKey]usageWindowTokenStats, rows []usageWindowTokenStats) {
@@ -550,30 +522,24 @@ func loadPricedHourlyUsageWindowRows(db *gorm.DB, authIndex string, start, end t
 	if err != nil {
 		return nil, err
 	}
-	evidence, err := loadUsagePricingEvidence(db, dto.UsageQueryFilter{}, start, end, "hourly", resolver)
+	evidence, err := loadUsagePricingEvidence(db, dto.UsageQueryFilter{}, start, end, "hourly", resolver, append([]string(nil), usageOverviewSixDimensionColumns...))
 	if err != nil {
 		return nil, err
 	}
-	merged := make(map[usageWindowTokenStatsKey]usageWindowTokenStats)
 	var priced []usageWindowTokenStats
 	for _, row := range rows {
 		reference := calculateUsageOverviewProjectionReference(resolver, row, "hourly", evidence)
 		priced = append(priced, usageWindowTokenStats{Model: row.Model, Reference: &reference, ReferenceOnly: true})
 		subject := newUsagePricingCostSubject(row.APIGroupKey, row.Model, row.AuthIndex, row.ModelAlias, row.ServiceTier, row.ResponseServiceTier, row.ReasoningEffort, row.Endpoint, row.ExecutorType, row.InputTokens, row.OutputTokens, row.CacheReadTokens, row.CacheCreationTokens)
-		key := usagePricingEvidenceKey{Bucket: pricingEvidenceBucket(row.BucketStart, "hourly"), Dimensions: subject.Dimensions}
-		if !resolver.MayUsePricingOverride(subject) && !evidence[key].Selected {
-			legacyRow := usageWindowRow(projectLegacyUsageWindowSubject(subject, resolver), row.TotalTokens)
-			legacyRow.ReferenceProjected = true
-			mergeUsageWindowTokenStats(merged, []usageWindowTokenStats{legacyRow})
-			continue
-		}
+		// Six-dimension hourly rows omit model_alias; always price through retained
+		// evidence so non-selected cohorts still keep baseline alias valuation.
 		result := calculateUsageOverviewProjectionCost(resolver, row, "hourly", evidence)
 		pricedRow := usageWindowRow(subject, row.TotalTokens)
 		pricedRow.ReferenceProjected = true
 		pricedRow.CostResult = &result
 		priced = append(priced, pricedRow)
 	}
-	return append(usageWindowTokenStatsValues(merged), priced...), nil
+	return priced, nil
 }
 
 // Reference-only rows deliberately never carry CostResult: doing so would split
@@ -625,7 +591,7 @@ func loadHourlyUsageWindowReferenceRows(db *gorm.DB, authIndex string, start, en
 	if err != nil {
 		return nil, fmt.Errorf("load hourly usage window reference cohorts: %w", err)
 	}
-	evidence, err := loadUsagePricingEvidence(db, dto.UsageQueryFilter{}, start, end, "hourly", resolver)
+	evidence, err := loadUsagePricingEvidence(db, dto.UsageQueryFilter{}, start, end, "hourly", resolver, append([]string(nil), usageOverviewSixDimensionColumns...))
 	if err != nil {
 		return nil, err
 	}

@@ -53,7 +53,8 @@ func TestCredentialModelAdminHTTPPersistedSelectionQueriesRestartClear(t *testin
 		t.Fatal(err)
 	}
 	used := serveAPIGet(router, "/api/v1/models/used", cookie)
-	if used.Code != 200 || !strings.Contains(used.Body.String(), model) || !strings.Contains(used.Body.String(), alias) {
+	// Six-dimension overview stats no longer project model_alias into /models/used.
+	if used.Code != 200 || !strings.Contains(used.Body.String(), model) {
 		t.Fatalf("safe absent-baseline models %d %s", used.Code, used.Body.String())
 	}
 	assertPricingRemoved(t, serveAPIGet(router, path, cookie))

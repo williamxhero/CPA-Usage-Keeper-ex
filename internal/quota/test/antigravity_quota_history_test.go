@@ -54,7 +54,7 @@ func TestAntigravityActiveRefreshRecordsFourPoolWindowsAndIgnoresLegacyArgon(t *
 			},
 		}}},
 	}}
-	service := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(map[string]quota.ProviderHandler{"antigravity": handler}))
+	service := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(map[string]quota.ProviderHandler{"antigravity": handler}), emptyPricingCatalogForTest())
 
 	if _, err := service.Check(context.Background(), quota.CheckRequest{AuthIndex: "ag-auth", Source: quota.RefreshSourceManual}); err != nil {
 		service.StopRefreshTasks()
@@ -71,7 +71,7 @@ func TestAntigravityActiveRefreshRecordsFourPoolWindowsAndIgnoresLegacyArgon(t *
 	}
 
 	// 查询详情历史：验证 4 个窗口按注册表顺序返回、携带 GroupKey/GroupLabel、支持切换与非法角色拦截。
-	readService := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(nil))
+	readService := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(nil), emptyPricingCatalogForTest())
 	defer readService.StopRefreshTasks()
 	history, err := readService.GetCodexQuotaHistory(context.Background(), quota.CodexQuotaHistoryRequest{
 		AuthIndex: "ag-auth",
@@ -147,7 +147,7 @@ func TestAntigravityActiveRefreshSkipsUnstartedFullBucketsWithSlidingReset(t *te
 		ProjectID: new("project-idle"),
 	})
 	handler := &recordingProviderHandler{}
-	service := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(map[string]quota.ProviderHandler{"antigravity": handler}))
+	service := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(map[string]quota.ProviderHandler{"antigravity": handler}), emptyPricingCatalogForTest())
 
 	baseReset := time.Now().Add(5 * time.Hour).Truncate(time.Second)
 	for step, source := range []quota.RefreshSource{quota.RefreshSourceManual, quota.RefreshSourceScheduled, quota.RefreshSourceInspection} {
@@ -237,7 +237,7 @@ func TestAntigravityActiveRefreshFixesObservedAtBeforeSlowSubscriptionFinishes(t
 	}
 	configs := quota.DefaultProviderConfigs()
 	provider := quota.NewAntigravityProvider(caller, configs.Antigravity[:1], configs.AntigravitySubscriptions[:1])
-	service := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(map[string]quota.ProviderHandler{"antigravity": provider}))
+	service := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(map[string]quota.ProviderHandler{"antigravity": provider}), emptyPricingCatalogForTest())
 
 	done := make(chan error, 1)
 	go func() {

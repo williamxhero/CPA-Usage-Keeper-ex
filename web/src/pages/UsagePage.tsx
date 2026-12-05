@@ -85,9 +85,10 @@ const USAGE_TAB_LABEL_KEYS: Record<UsageTab, string> = {
   realtime: 'usage_stats.tab_realtime',
   analysis: 'usage_stats.tab_analysis',
   events: 'usage_stats.tab_events',
-  'credentials': 'usage_stats.tab_credentials',
+  credentials: 'usage_stats.tab_credentials',
   'ai-provider': 'usage_stats.tab_ai_provider',
   models: 'usage_stats.tab_models',
+  ranking: 'usage_stats.tab_ranking',
   settings: 'usage_stats.tab_settings',
 };
 const USAGE_TAB_STORAGE_KEY = 'cli-proxy-usage-tab-v2';
@@ -2230,6 +2231,8 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                       activeOnly={credentialsData.credentialActiveOnly}
                       sort={credentialsData.credentialSort}
                       loading={credentialsData.loading}
+                      viewMode={credentialsData.credentialViewMode}
+                      onViewModeChange={credentialsData.setCredentialViewMode}
                       quotaRefreshing={credentialsData.quotaRefreshing}
                       quotaRefreshError={credentialsData.quotaRefreshError}
                       quotaInspectionStatus={credentialsData.quotaInspectionStatus}
@@ -2264,6 +2267,8 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                       activeOnly={credentialsData.aiProviderActiveOnly}
                       sort={credentialsData.aiProviderSort}
                       loading={credentialsData.loading}
+                      viewMode={credentialsData.aiProviderViewMode}
+                      onViewModeChange={credentialsData.setAiProviderViewMode}
                       editFallbackRef={credentialEditFallbackRef}
                       onEdit={(row) => setCredentialEditSelection({ kind: 'ai-provider', row })}
                       onOpenDetails={(row) => handleCredentialDetailOpen({ kind: 'ai-provider', row })}

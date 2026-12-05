@@ -1,4 +1,4 @@
-import { type AnalysisLatencyDiagnostics, type AnalysisResponse, type AuthManagedSessionsResponse, type AuthSessionResponse, type CodexQuotaHistoryResponse, type CpaApiKeyDisplayItem, type CpaApiKeyOptionsResponse, type CpaApiKeySettingsResponse, type CpaApiKeysResponse, type ErrorEventsResponse, type OverviewRealtimeBlock, type OverviewRealtimeWindow, type PricingCredentialsResponse, type PricingResponse, type PricingSyncSource, type QuotaAutoRefreshSettings, type StatusResponse, type UpdateCheckResponse, type UsageActivityRequest, type UsageActivityResponse, type UsageEventModelFilterOptionsResponse, type UsageEventRequestLogResponse, type UsageEventSourceFilterOptionsResponse, type UsageRangeRequest, type UsedModelsResponse, type UsageIdentitiesPageResponse, type UsageIdentitiesResponse, type UsageEventsResponse, type UsageIdentity, type UsageIdentityAuthType, type UsageOverviewComparisons, type UsageOverviewResponse, type UsageQuotaCacheResponse, type UsageQuotaInspectionStatusResponse, type UsageQuotaRefreshResponse, type UsageQuotaRefreshTaskResponse, type UsageQuotaResetCreditsResponse, type UsageQuotaResetResponse, type VersionResponse } from './types'
+import { type AnalysisLatencyDiagnostics, type AnalysisResponse, type AuthManagedSessionsResponse, type AuthSessionResponse, type CodexQuotaHistoryResponse, type CpaApiKeyDisplayItem, type CpaApiKeyOptionsResponse, type CpaApiKeySettingsResponse, type CpaApiKeysResponse, type ErrorEventsResponse, type OverviewRealtimeBlock, type OverviewRealtimeWindow, type PricingCredentialsResponse, type PricingResponse, type PricingSyncSource, type QuotaAutoRefreshSettings, type StatusResponse, type UpdateCheckResponse, type UsageActivityRequest, type UsageActivityResponse, type UsageEventModelFilterOptionsResponse, type UsageEventRequestLogResponse, type UsageEventSourceFilterOptionsResponse, type UsageRangeRequest, type UsedModelsResponse, type UsageIdentitiesPageResponse, type UsageIdentitiesResponse, type UsageEventsResponse, type UsageIdentity, type UsageIdentityAuthType, type UsageIdentityModelsRange, type UsageIdentityModelsResponse, type UsageOverviewComparisons, type UsageOverviewResponse, type UsageQuotaCacheResponse, type UsageQuotaInspectionStatusResponse, type UsageQuotaRefreshResponse, type UsageQuotaRefreshTaskResponse, type UsageQuotaResetCreditsResponse, type UsageQuotaResetResponse, type VersionResponse } from './types'
 import type { CredentialsManagementResponse, DeletePricingModelResponse, ModelPricingConfig, PricingErrorResponse, PricingFieldError, PricingModelOptionsResponse, PricingModelsResponse, PricingRecalculationOptions, PricingRecalculationTask, PricingSyncApplyRequest, PricingSyncApplyResponse, PricingSyncFetchResponse, SavePricingModelResponse, StartPricingRecalculationRequest, StartPricingRecalculationResponse } from './types'
 import type { PricingCredentialSyncStatus, PricingMatrixCellInput, PricingMatrixMutationResponse, PricingMatrixQuery, PricingMatrixResponse, PricingOfficialEntry, PricingOfficialInput, PricingOfficialPreviewResponse, PricingOfficialRefreshSource, PricingOfficialResponse } from './types'
 import { isCPAMCEmbed } from '@/embed/cpamcEmbed'
@@ -502,6 +502,8 @@ export interface FetchUsageEventsOptions {
   pageSize?: number
   cursorMode?: boolean
   cursor?: string
+  includeLive?: boolean
+  liveCursor?: string
   model?: string
   // Request Events 页面沿用 Source 命名；这里传的是 usage identity，后端会转换为 auth_index 查询。
   source?: string
@@ -535,6 +537,9 @@ function buildUsageEventsParams(request: UsageRangeRequest | undefined, options?
   const cursor = options?.cursor?.trim()
   if (includePagination && cursor) {
     params.set('cursor', cursor)
+  }
+  if (includePagination && options?.includeLive === true) {
+    params.set('include_live', '1')
   }
   const model = options?.model?.trim()
   if (model) {
@@ -583,6 +588,11 @@ export async function fetchUsageEventSourceFilterOptions(signal?: AbortSignal): 
 // 实时流继续使用 apiFetch，以保留 cookie、CPAMC header 与 base path 合同。
 export async function openUsageEventsLive(request: UsageRangeRequest, options: FetchUsageEventsOptions, signal: AbortSignal): Promise<Response> {
   const params = buildUsageEventsParams(request, options)
+  params.delete('include_live')
+  const liveCursor = options.liveCursor?.trim()
+  if (liveCursor) {
+    params.set('live_cursor', liveCursor)
+  }
   const response = await apiFetch(`${apiPath('/usage/events/live')}?${params.toString()}`, { signal, cache: 'no-store', headers: { Accept: 'text/event-stream' } })
   if (response.status === 429) {
     const value = response.headers.get('Retry-After') ?? ''
@@ -602,7 +612,8 @@ export async function openUsageEventsLive(request: UsageRangeRequest, options: F
 export async function fetchUsageEvents(request: UsageRangeRequest | undefined, signal?: AbortSignal, options?: FetchUsageEventsOptions): Promise<UsageEventsResponse> {
   const params = buildUsageEventsParams(request, options)
   const query = params.toString()
-  const response = await apiFetch(`${apiPath('/usage/events')}${query ? `?${query}` : ''}`, { signal })
+  const init: RequestInit = options?.includeLive === true ? { signal, cache: 'no-store' } : { signal }
+  const response = await apiFetch(`${apiPath('/usage/events')}${query ? `?${query}` : ''}`, init)
   if (!response.ok) {
     await parseApiError(response, `Failed to load usage events: ${response.status}`)
   }
@@ -685,6 +696,15 @@ export async function fetchUsageIdentity(id: string, signal?: AbortSignal): Prom
   return response.json()
 }
 
+export async function fetchUsageIdentityModels(id: string, range: UsageIdentityModelsRange, signal?: AbortSignal): Promise<UsageIdentityModelsResponse> {
+  const params = new URLSearchParams({ range })
+  const response = await apiFetch(apiPath(`/usage/identities/${encodeURIComponent(id)}/models?${params}`), { signal })
+  if (!response.ok) {
+    await parseApiError(response, `Failed to load identity model usage: ${response.status}`)
+  }
+  return response.json()
+}
+
 export async function fetchUsageIdentitiesPage(signal?: AbortSignal, options?: FetchUsageIdentitiesPageOptions): Promise<UsageIdentitiesPageResponse> {
   // Credentials 两个分区共用分页接口，通过 auth_type 控制服务端过滤。
   const params = new URLSearchParams()
@@ -755,7 +775,7 @@ export async function fetchUsageQuotaCache(authIndexes: string[], signal?: Abort
 }
 
 export interface FetchCodexQuotaHistoryOptions {
-  windowRole?: 'primary' | 'secondary'
+  windowRole?: string
 }
 
 export async function fetchCodexQuotaHistory(

@@ -29,12 +29,12 @@ type legacyPricingOverviewGroup struct {
 	totals legacyPricingOverviewTotals
 }
 
-// LegacyPricingOverviewPage 只用于旧库首次费用升级的十维阶段，不使用运行时汇总实体或写入器。
+// LegacyPricingOverviewPage 只用于旧库首次费用升级的六维阶段，不使用运行时汇总实体或写入器。
 type LegacyPricingOverviewPage struct {
 	hourly, daily []legacyPricingOverviewGroup
 }
 
-// BuildLegacyPricingOverviewPage 在取得写连接前构建旧版十维行；只累加已回填的事实和费用。
+// BuildLegacyPricingOverviewPage 在取得写连接前构建六维 overview 行；只累加已回填的事实和费用。
 func BuildLegacyPricingOverviewPage(events []entities.UsageEvent) (LegacyPricingOverviewPage, error) {
 	hourly := make(map[legacyUsageOverviewKey]legacyPricingOverviewTotals)
 	daily := make(map[legacyUsageOverviewKey]legacyPricingOverviewTotals)
@@ -46,13 +46,11 @@ func BuildLegacyPricingOverviewPage(events []entities.UsageEvent) (LegacyPricing
 			return LegacyPricingOverviewPage{}, fmt.Errorf("usage event %d cost_usd is not finite", event.ID)
 		}
 		key := legacyUsageOverviewKey{
-			APIGroupKey: legacyRequiredOverviewDimension(event.APIGroupKey), Model: legacyRequiredOverviewDimension(event.Model),
-			AuthIndex: strings.TrimSpace(event.AuthIndex), ServiceTier: strings.TrimSpace(event.ServiceTier),
-			ResponseServiceTier: strings.TrimSpace(event.ResponseServiceTier), ReasoningEffort: strings.TrimSpace(event.ReasoningEffort),
-			Endpoint: strings.TrimSpace(event.Endpoint), ExecutorType: strings.TrimSpace(event.ExecutorType),
-		}
-		if event.ModelAlias != nil {
-			key.ModelAlias = strings.TrimSpace(*event.ModelAlias)
+			APIGroupKey:     legacyRequiredOverviewDimension(event.APIGroupKey),
+			Model:           legacyRequiredOverviewDimension(event.Model),
+			AuthIndex:       strings.TrimSpace(event.AuthIndex),
+			ServiceTier:     strings.TrimSpace(event.ServiceTier),
+			ReasoningEffort: strings.TrimSpace(event.ReasoningEffort),
 		}
 		hour, day := LegacyPricingOverviewBucketStarts(event.Timestamp)
 		key.BucketStart = hour
@@ -104,14 +102,14 @@ func sortedLegacyPricingOverviewGroups(rows map[legacyUsageOverviewKey]legacyPri
 			return order
 		}
 		return slices.Compare(
-			[]string{l.APIGroupKey, l.Model, l.AuthIndex, l.ModelAlias, l.ServiceTier, l.ResponseServiceTier, l.ReasoningEffort, l.Endpoint, l.ExecutorType},
-			[]string{r.APIGroupKey, r.Model, r.AuthIndex, r.ModelAlias, r.ServiceTier, r.ResponseServiceTier, r.ReasoningEffort, r.Endpoint, r.ExecutorType},
+			[]string{l.APIGroupKey, l.Model, l.AuthIndex, l.ServiceTier, l.ReasoningEffort},
+			[]string{r.APIGroupKey, r.Model, r.AuthIndex, r.ServiceTier, r.ReasoningEffort},
 		)
 	})
 	return groups
 }
 
-// Apply 写入冻结十维列；调用方在同一事务提交两表和价格迁移游标，绝不改普通 Overview 水位。
+// Apply 写入冻结六维列；调用方在同一事务提交两表和价格迁移游标，绝不改普通 Overview 水位。
 func (page LegacyPricingOverviewPage) Apply(tx *gorm.DB, now time.Time) error {
 	stamp := timeutil.FormatStorageTime(now)
 	for _, target := range []struct {
@@ -148,9 +146,12 @@ func applyLegacyPricingOverviewGroup(tx *gorm.DB, table string, group legacyPric
 	}
 	updates["updated_at"] = stamp
 	bucket := timeutil.FormatStorageTime(key.BucketStart)
-	args := []any{bucket, key.APIGroupKey, key.Model, key.AuthIndex, key.ModelAlias, key.ServiceTier, key.ResponseServiceTier, key.ReasoningEffort, key.Endpoint, key.ExecutorType}
+	// Pricing upgrade runs after six-dimension overview schema; do not reuse the
+	// ten-dimension five-dim migration predicate that still includes model_alias.
+	const sixDimPredicate = "bucket_start = ? AND api_group_key = ? AND model = ? AND auth_index = ? AND service_tier = ? AND reasoning_effort = ?"
+	args := []any{bucket, key.APIGroupKey, key.Model, key.AuthIndex, key.ServiceTier, key.ReasoningEffort}
 	update := func() *gorm.DB {
-		return tx.Table(table).Where(legacyUsageOverviewDimensionsPredicate, args...).
+		return tx.Table(table).Where(sixDimPredicate, args...).
 			Where("cost_usd IS NOT NULL AND unavailable_cost_count IS NOT NULL AND cost_usd + ? BETWEEN ? AND ?", totals.cost, -math.MaxFloat64, math.MaxFloat64).
 			Updates(updates)
 	}
@@ -163,8 +164,7 @@ func applyLegacyPricingOverviewGroup(tx *gorm.DB, table string, group legacyPric
 		return nil
 	}
 	values["bucket_start"], values["api_group_key"], values["model"], values["auth_index"] = bucket, key.APIGroupKey, key.Model, key.AuthIndex
-	values["model_alias"], values["service_tier"], values["response_service_tier"] = key.ModelAlias, key.ServiceTier, key.ResponseServiceTier
-	values["reasoning_effort"], values["endpoint"], values["executor_type"] = key.ReasoningEffort, key.Endpoint, key.ExecutorType
+	values["service_tier"], values["reasoning_effort"] = key.ServiceTier, key.ReasoningEffort
 	values["created_at"], values["updated_at"] = stamp, stamp
 	if err := tx.Table(table).Create(values).Error; err != nil {
 		retry := update()

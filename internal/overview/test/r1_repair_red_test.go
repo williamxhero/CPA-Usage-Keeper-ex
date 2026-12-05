@@ -9,7 +9,7 @@ import (
 	"cpa-usage-keeper/internal/overview"
 )
 
-func TestOrdinaryRowsRejectUnbackfilledFees(t *testing.T) {
+func TestOrdinaryRowsPropagateUnbackfilledFeesAsNull(t *testing.T) {
 	now := time.Date(2026, 10, 29, 10, 0, 0, 0, time.UTC)
 	known := 2.5
 	available := true
@@ -17,8 +17,15 @@ func TestOrdinaryRowsRejectUnbackfilledFees(t *testing.T) {
 		{ID: 1, APIGroupKey: "key", Model: "model", Timestamp: now, InputTokens: 10, TotalTokens: 10, OutputTokens: 100, LatencyMS: 1000, CostUSD: &known, CostAvailable: &available},
 		{ID: 2, APIGroupKey: "key", Model: "model", Timestamp: now, InputTokens: 20, TotalTokens: 20, OutputTokens: 50, LatencyMS: 1000},
 	}
-	if _, _, _, err := overview.BuildOrdinaryRows(events); err == nil {
-		t.Fatal("ordinary rows accepted an unbackfilled fee")
+	hourly, daily, _, err := overview.BuildOrdinaryRows(events)
+	if err != nil {
+		t.Fatalf("ordinary rows rejected unbackfilled fee: %v", err)
+	}
+	if len(hourly) != 1 || hourly[0].CostUSD != nil || hourly[0].UnavailableCostCount != nil {
+		t.Fatalf("ordinary hourly fee should be NULL after unknown member: %+v", hourly)
+	}
+	if len(daily) != 1 || daily[0].CostUSD != nil || daily[0].UnavailableCostCount != nil {
+		t.Fatalf("ordinary daily fee should be NULL after unknown member: %+v", daily)
 	}
 }
 

@@ -288,7 +288,11 @@ func TestDualCostsLegacyGroupedClampingPrunedProofAndCommittedPrefix(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	closeCost(t, overview.Summary.TotalCost, 87)
+	// Six-dimension rollups cannot re-price after retained events are gone: there
+	// is no persisted model_alias on overview stats to recover the baseline.
+	if overview.Summary.CostAvailable {
+		t.Fatal("configured cost should be incomplete without retained alias evidence")
+	}
 	assertDualEstimate(t, overview.Summary.DualCosts.Reference, 0, "unavailable")
 	if overview.Summary.DualCosts.Reference.UnavailableReason != "retained_evidence_incomplete" {
 		t.Fatal("missing safe proof reason")

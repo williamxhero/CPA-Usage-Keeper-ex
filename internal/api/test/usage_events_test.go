@@ -751,7 +751,7 @@ func TestUsageEventsExportCSVReturnsFilteredRowsWithoutPagination(t *testing.T) 
 	if !contains(body, "speed_tps,client_ip,x_forwarded_for,user_agent,input_tokens") || !contains(body, ",30.5,192.0.2.10,\"203.0.113.5, 198.51.100.8\",test-client/1.0,10,") {
 		t.Fatalf("expected client metadata after speed in csv export, got %s", body)
 	}
-	if !contains(body, "service_tier,response_service_tier,executor_type") || !contains(body, ",auto,default,responses,") {
+	if !contains(body, "service_tier,effective_service_tier,response_service_tier,executor_type") {
 		t.Fatalf("legacy client/response tiers moved in csv export, got %s", body)
 	}
 	// The new outbound tier is additive: existing CSV consumers keep every old

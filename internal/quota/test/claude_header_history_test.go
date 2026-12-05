@@ -292,7 +292,7 @@ func TestClaudeActiveCheckSourcesSkipUnstartedZeroUsageCycles(t *testing.T) {
 			seedUsageIdentity(t, db, entities.UsageIdentity{Identity: "claude-idle", Provider: "claude", Type: "claude", AuthType: entities.UsageIdentityAuthTypeCredential})
 			reset := time.Now().Add(5 * time.Hour).Truncate(time.Second)
 			handler := &recordingProviderHandler{}
-			service := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(map[string]quota.ProviderHandler{"claude": handler}))
+			service := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(map[string]quota.ProviderHandler{"claude": handler}), emptyPricingCatalogForTest())
 			for step := range 3 {
 				slidingReset := reset.Add(time.Duration(step*5) * time.Minute)
 				handler.output = quota.ProviderOutput{Provider: "claude", Result: quota.ClaudeResult{Usage: &quota.ClaudeUsagePayload{

@@ -21,8 +21,8 @@ func TestStoredPortOverviewComparisonDailyStoredFeeRequiresCompleteRows(t *testi
 	end := start.AddDate(0, 0, 1)
 	zeroUnavailable := int64(0)
 	rows := []entities.UsageOverviewDailyStat{
-		{BucketStart: start, APIGroupKey: "old-key", Model: "model-a", AuthIndex: "auth-a", RequestCount: 1, InputTokens: 1_000_000, TotalTokens: 1_000_000, CostUSD: overviewCostPtr(2.75), UnavailableCostCount: &zeroUnavailable},
-		{BucketStart: start, APIGroupKey: "old-key", Model: "model-a", AuthIndex: "auth-a", RequestCount: 1, InputTokens: 1_000_000, TotalTokens: 1_000_000, CostUSD: overviewCostPtr(3.5), UnavailableCostCount: &zeroUnavailable},
+		{BucketStart: start, APIGroupKey: "old-key", Model: "model-a", AuthIndex: "auth-a", ServiceTier: "tier-a", RequestCount: 1, InputTokens: 1_000_000, TotalTokens: 1_000_000, CostUSD: overviewCostPtr(2.75), UnavailableCostCount: &zeroUnavailable},
+		{BucketStart: start, APIGroupKey: "old-key", Model: "model-a", AuthIndex: "auth-a", ServiceTier: "tier-b", RequestCount: 1, InputTokens: 1_000_000, TotalTokens: 1_000_000, CostUSD: overviewCostPtr(3.5), UnavailableCostCount: &zeroUnavailable},
 	}
 	if err := db.Create(&rows).Error; err != nil {
 		t.Fatalf("seed daily comparison rows: %v", err)
@@ -38,7 +38,7 @@ func TestStoredPortOverviewComparisonDailyStoredFeeRequiresCompleteRows(t *testi
 	if len(result.Comparisons.Models) != 1 || !finiteStoredOverviewTestCost(result.Comparisons.Models["model-a"].CostUSD, 6.25) || result.Comparisons.Models["model-a"].Requests != 2 {
 		t.Fatalf("daily stored fee or real model grouping changed: %+v", result.Comparisons.Models)
 	}
-	if err := db.Create(&entities.UsageOverviewDailyStat{BucketStart: start, APIGroupKey: "old-key", Model: "model-a", AuthIndex: "auth-a", RequestCount: 1}).Error; err != nil {
+	if err := db.Create(&entities.UsageOverviewDailyStat{BucketStart: start, APIGroupKey: "old-key", Model: "model-a", AuthIndex: "auth-a", ServiceTier: "tier-c", RequestCount: 1}).Error; err != nil {
 		t.Fatalf("seed partially unbackfilled daily row: %v", err)
 	}
 	if _, err := storedComparisonTestAdapter(db, filter, nil); err == nil || !strings.Contains(err.Error(), "unbackfilled cost") {

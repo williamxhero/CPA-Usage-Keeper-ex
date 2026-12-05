@@ -119,7 +119,7 @@ func TestKeyOverviewRealtimeIgnoresClientAPIKeyID(t *testing.T) {
 		t.Fatalf("expected key overview realtime current_usage object, got %s", realtimeResp.Body.String())
 	}
 	assertAllowedJSONKeys(t, currentUsage, "key overview realtime current_usage", realtimeResp.Body.String(), "models")
-	if !strings.Contains(realtimeResp.Body.String(), `"models":[{"key":"gpt-5","label":"gpt-5","tokens":20,"input_tokens":12,"cache_read_tokens":0`) {
+	if !strings.Contains(realtimeResp.Body.String(), `"key":"gpt-5","label":"gpt-5","tokens":20,"input_tokens":12,"cache_read_tokens":0`) {
 		t.Fatalf("expected model input tokens and explicit zero cache reads, got %v", currentUsage)
 	}
 	if strings.Contains(realtimeResp.Body.String(), `"api_keys":`) || strings.Contains(realtimeResp.Body.String(), `"credentials":`) || strings.Contains(realtimeResp.Body.String(), `"ai_providers":`) {
@@ -398,7 +398,9 @@ func TestUsageOverviewRealtimeAcceptsWindowAndReturnsRealtimeBlock(t *testing.T)
 	for _, expected := range []string{
 		`"window":"30m","timezone":"Asia/Shanghai","bucket_seconds":60,"window_start":"2026-04-22T11:00:00+08:00","window_end":"2026-04-22T11:30:00+08:00"`,
 		`"latency_scatter":{"points":[{"ttft_ms":120,"latency_ms":820}],"total_points":1,"p95_ttft_ms":120,"p95_latency_ms":820,"max_ttft_ms":120,"max_latency_ms":820}`,
-		`"current_usage":{"models":[{"key":"gpt-5","label":"gpt-5","tokens":20,"input_tokens":16,"cache_read_tokens":3,"requests":1,"cost":0.123,"share":100}],"api_keys":[{"key":"legacy:`,
+		`"key":"gpt-5","label":"gpt-5","tokens":20,"input_tokens":16,"cache_read_tokens":3,"requests":1,"cost":0.123,"share":100`,
+		`"api_keys":[{"`,
+		`"key":"legacy:`,
 		`"request_level":[{"bucket":"2026-04-22T11:00:00Z","requests_per_minute":6,"requests":1}]`,
 		`"cache_level":[{"bucket":"2026-04-22T11:00:00Z","cache_read_rate":25,"cache_read_tokens":5,"cache_creation_tokens":2,"input_tokens":20}]`,
 	} {

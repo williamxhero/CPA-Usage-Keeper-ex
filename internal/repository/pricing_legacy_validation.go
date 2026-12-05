@@ -305,10 +305,9 @@ func pricingLegacyCostGroupsSQL(table string) string {
 		"SELECT * FROM expected UNION ALL SELECT * FROM stored ORDER BY " + strings.Join(positions, ", ") + ", " + strconv.Itoa(len(keys)+8)
 }
 
-// M6 对账的是 20261009 十维桶，即使完成后还会执行运行时六维合并。
+// M6 对账与当前 overview 六维一致（bucket + 下列五列）；事件侧多余维度在聚合时折叠。
 var pricingOverviewDimensions = []string{
-	"api_group_key", "model", "auth_index", "model_alias",
-	"service_tier", "response_service_tier", "reasoning_effort", "endpoint", "executor_type",
+	"api_group_key", "model", "auth_index", "service_tier", "reasoning_effort",
 }
 
 var pricingOverviewCounts = []string{

@@ -141,14 +141,9 @@ func loadAndApplyUsageOverviewStats(overview *dto.UsageOverviewRecord, db *gorm.
 	if filter.ComparisonOnly && !resolver.HasPricingOverrides() && !resolver.HasChannels() {
 		evidenceGrain = "range"
 	}
-	fields := resolver.ActiveFields()
-	if filter.ComparisonOnly && (resolver.HasPricingOverrides() || resolver.HasChannels()) {
-		fields = resolver.AttributionFields()
-	}
-	columns := UsagePricingDimensionColumns(fields)
-	if filter.ComparisonOnly && !resolver.HasPricingOverrides() && !resolver.HasChannels() {
-		columns = append(columns, "api_group_key", "auth_index")
-	}
+	// Overview rollups are fixed six-dimension; evidence keys must project onto
+	// the same coordinates (no model_alias / response / endpoint / executor).
+	columns := append([]string(nil), usageOverviewSixDimensionColumns...)
 	evidence, err := loadUsagePricingEvidence(db, filter, start, end, evidenceGrain, resolver, columns)
 	if err != nil {
 		return err

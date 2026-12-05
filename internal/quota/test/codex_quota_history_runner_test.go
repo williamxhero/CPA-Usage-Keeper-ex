@@ -1414,6 +1414,7 @@ func TestCodexQuotaHistoryRunnerAnchorsAbsoluteResetDuringFrequentZeroUsageRefre
 		UsageHeaderSnapshotFlushInterval:   time.Hour,
 		CodexQuotaHistoryFlushInterval:     time.Hour,
 		CodexQuotaHistoryHeartbeatInterval: time.Hour,
+		PricingCatalog:                     emptyPricingCatalogForTest(),
 	})
 	var writes atomic.Int64
 	setCodexQuotaHistoryWriter(service, func(ctx context.Context, writerDB *gorm.DB, observations []repositorydto.CodexMainQuotaObservation) error {
@@ -1577,6 +1578,7 @@ func TestCodexQuotaHistoryRunnerZeroUsageAllowsRelativeUpgradeAndTailCorrectionW
 			UsageHeaderSnapshotFlushInterval:   time.Hour,
 			CodexQuotaHistoryFlushInterval:     time.Hour,
 			CodexQuotaHistoryHeartbeatInterval: time.Hour,
+			PricingCatalog:                     emptyPricingCatalogForTest(),
 		})
 		loadedCh := make(chan struct{}, 1)
 		setCodexQuotaHistoryLoader(service, func(ctx context.Context, loaderDB *gorm.DB, provider, authIndex, role string) (repositorydto.CodexQuotaHistoryState, error) {

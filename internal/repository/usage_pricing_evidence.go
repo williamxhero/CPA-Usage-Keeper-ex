@@ -26,6 +26,9 @@ type usagePricingEvidence struct {
 	Selected    bool
 	Result      pricing.CostResult
 	Typed       map[usagePricingIdentity]dto.UsageComparisonItemRecord
+	// ModelAlias keeps a representative pricing alias for six-dimension rollups
+	// that no longer persist model_alias on overview stats rows.
+	ModelAlias string
 }
 
 func (e usagePricingEvidence) covers(requests, totalTokens int64, tokens helper.UsageTokenCostInput) bool {
@@ -72,6 +75,7 @@ func loadUsagePricingEvidence(db *gorm.DB, filter dto.UsageQueryFilter, start, e
 		dimensions := subject.Dimensions
 		dimensions.Model = normalizeUsageOverviewDimension(dimensions.Model)
 		dimensions.APIGroupKey = normalizeUsageOverviewDimension(dimensions.APIGroupKey)
+		eventAlias := subject.Dimensions.ModelAlias
 		if len(projectionColumns) > 0 {
 			dimensions = projectPricingEvidenceDimensions(dimensions, projectionColumns[0])
 		}
@@ -80,6 +84,9 @@ func loadUsagePricingEvidence(db *gorm.DB, filter dto.UsageQueryFilter, start, e
 		if !exists {
 			evidence.Result.Available = true
 			evidence.Typed = make(map[usagePricingIdentity]dto.UsageComparisonItemRecord)
+			evidence.ModelAlias = eventAlias
+		} else if evidence.ModelAlias != eventAlias {
+			evidence.ModelAlias = ""
 		}
 		evidence.Requests++
 		evidence.Tokens.InputTokens += event.InputTokens
@@ -196,27 +203,33 @@ func addUsagePricingCost(a, b helper.UsageTokenCostBreakdown) helper.UsageTokenC
 // may lag raw data, or raw retention may leave only part of a cohort. Neither
 // case proves per-event clamping or exact auth_type for that aggregate.
 func calculateUsageRollupCost(resolver pricing.Resolver, legacySubject pricing.CostSubject, bucket time.Time, grain string, requests, totalTokens int64, rawTokens helper.UsageTokenCostInput, evidence usagePricingEvidenceMap) pricing.CostResult {
-	legacy := resolver.Calculate(legacySubject)
 	key := usagePricingEvidenceKey{Bucket: pricingEvidenceBucket(bucket, grain), Dimensions: legacySubject.Dimensions}
 	retained, exists := evidence[key]
+	if exists && strings.TrimSpace(legacySubject.Dimensions.ModelAlias) == "" && retained.ModelAlias != "" {
+		legacySubject.Dimensions.ModelAlias = retained.ModelAlias
+	}
+	legacy := resolver.Calculate(legacySubject)
 	reference := referenceForUsageCohort(resolver, legacySubject, retained, exists, requests, totalTokens, rawTokens)
 	legacy = legacy.WithReference(reference)
-	if !resolver.HasPricingOverrides() {
-		return legacy
-	}
-	selected := resolver.UsesPricingOverride(legacySubject)
 	if exists && retained.covers(requests, totalTokens, rawTokens) {
 		if retained.Selected {
 			return retained.Result.WithReference(reference)
 		}
-		// Exact retained evidence may disprove a type-less index attribution.
-		// No new selection means the original rollup normalization/grouping
-		// must remain unchanged, not be replaced by per-request legacy costs.
-		if selected {
-			return resolver.CalculateLegacy(legacySubject).WithReference(reference)
+		if resolver.HasPricingOverrides() {
+			selected := resolver.UsesPricingOverride(legacySubject)
+			// Exact retained evidence may disprove a type-less index attribution.
+			// No new selection means the original rollup normalization/grouping
+			// must remain unchanged, not be replaced by per-request legacy costs.
+			if selected {
+				return resolver.CalculateLegacy(legacySubject).WithReference(reference)
+			}
 		}
 		return legacy
 	}
+	if !resolver.HasPricingOverrides() {
+		return legacy
+	}
+	selected := resolver.UsesPricingOverride(legacySubject)
 	if selected || retained.Selected || resolver.MayUsePricingOverride(legacySubject) {
 		legacy.Cost = helper.UsageTokenCostBreakdown{}
 		legacy.Available = !helper.UsageTokenInputRequiresPricing(legacySubject.Tokens)
@@ -236,6 +249,11 @@ func projectPricingEvidenceDimensions(d pricing.UsageDimensions, columns []strin
 	}
 	if !has("auth_index") {
 		d.AuthIndex = ""
+	}
+	// Six-dimension overview rollups no longer store model_alias; clear it when
+	// the caller projects evidence onto that schema so retained keys match.
+	if !has("model_alias") {
+		d.ModelAlias = ""
 	}
 	if !has("service_tier") {
 		d.ServiceTier = ""
@@ -273,6 +291,9 @@ func calculateUsageOverviewProjectionReference(resolver pricing.Resolver, row us
 	subject := newUsagePricingCostSubject(row.APIGroupKey, row.Model, row.AuthIndex, row.ModelAlias, row.ServiceTier, row.ResponseServiceTier, row.ReasoningEffort, row.Endpoint, row.ExecutorType, row.InputTokens, row.OutputTokens, row.CacheReadTokens, row.CacheCreationTokens)
 	key := usagePricingEvidenceKey{Bucket: pricingEvidenceBucket(row.BucketStart, grain), Dimensions: subject.Dimensions}
 	retained, exists := evidence[key]
+	if exists && strings.TrimSpace(subject.Dimensions.ModelAlias) == "" && retained.ModelAlias != "" {
+		subject.Dimensions.ModelAlias = retained.ModelAlias
+	}
 	return referenceForUsageCohort(resolver, subject, retained, exists, row.RequestCount, row.TotalTokens, helper.UsageTokenCostInput{InputTokens: row.InputTokens, OutputTokens: row.OutputTokens, CacheReadTokens: row.CacheReadTokens, CacheCreationTokens: row.CacheCreationTokens})
 }
 

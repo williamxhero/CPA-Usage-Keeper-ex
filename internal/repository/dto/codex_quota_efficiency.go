@@ -22,7 +22,7 @@ type CodexQuotaEfficiencyQuery struct {
 
 // CodexQuotaEfficiencyHistory 是图表、周期摘要和完整周期列表共同复用的规范化查询结果。
 type CodexQuotaEfficiencyHistory struct {
-	PricingSnapshotID string
+	PricingSnapshotID string `json:",omitempty"`
 	// GeneratedAt 是本次 pricing snapshot 与当前周期截点共同绑定的生成时间。
 	GeneratedAt time.Time
 	// RangeStart 是响应实际采用的历史下界，供调用层明确“最近 30 天”口径。
@@ -112,12 +112,13 @@ type CodexQuotaEfficiencyTransition struct {
 	CostPerPoint float64
 	// CostPerPointAvailable 为 false 时调用层必须显示缺失，不能把 CostPerPoint 当作零成本。
 	CostPerPointAvailable bool
-	DualCostsPerPoint     pricing.DualCosts
+	// DualCostsPerPoint is filled only when an explicit Resolver streams DualCosts.
+	DualCostsPerPoint *pricing.DualCosts `json:",omitempty"`
 }
 
 // CodexQuotaEfficiencyUsage 是周期与变化区间共用的一份动态 UsageEvent 聚合事实。
 type CodexQuotaEfficiencyUsage struct {
-	PricingSnapshotID string
+	PricingSnapshotID string `json:",omitempty"`
 	// Requests 是范围内所有匹配请求数量。
 	Requests int64
 	// SuccessfulRequests 是 Failed=false 的请求数量。
@@ -141,5 +142,6 @@ type CodexQuotaEfficiencyUsage struct {
 	// CostAvailable 只有范围内每条事件的已存费用都标记可用时才为 true。
 	CostAvailable bool
 	// DualCosts keeps legacy configured grouping and exact per-event reference costs independent.
-	DualCosts pricing.DualCosts
+	// Omitted on the persisted ordinary path; filled only when an explicit Resolver streams DualCosts.
+	DualCosts *pricing.DualCosts `json:",omitempty"`
 }

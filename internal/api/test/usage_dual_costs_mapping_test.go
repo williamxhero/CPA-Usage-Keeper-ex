@@ -226,10 +226,10 @@ func TestDualCostsCSVExportAppendsFieldsAndPreservesNullVersusKnownZero(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy := strings.Split("id,timestamp,api_key,cpa_api_key_id,source,source_type,auth_index,is_identity_deleted,model,model_alias,response_model,reasoning_effort,service_tier,response_service_tier,executor_type,result,status_code,stream,endpoint,ttft_ms,latency_ms,speed_tps,client_ip,x_forwarded_for,user_agent,input_tokens,output_tokens,reasoning_tokens,cache_read_tokens,cache_creation_tokens,cache_read_rate,total_tokens,cost_usd", ",")
-	oldHeader := append(legacy, strings.Split("configured_total_cost_usd,configured_status,configured_uncached_input_cost_usd,configured_output_cost_usd,configured_cache_read_cost_usd,configured_cache_write_cost_usd,reference_total_cost_usd,reference_status,reference_uncached_input_cost_usd,reference_output_cost_usd,reference_cache_read_cost_usd,reference_cache_write_cost_usd,pricing_snapshot_id,pricing_selection,cost_available", ",")...)
-	if len(records) != 4 || len(records[0]) != len(oldHeader)+1 || !reflect.DeepEqual(records[0][:len(oldHeader)], oldHeader) || records[0][len(oldHeader)] != "effective_service_tier" {
-		t.Fatalf("CSV legacy prefix changed or upstream tier column was not additive: %+v", records)
+	// Parent places effective_service_tier beside service_tier; fork DualCosts columns stay after cost_usd.
+	wantHeader := strings.Split("id,timestamp,api_key,cpa_api_key_id,source,source_type,auth_index,is_identity_deleted,model,model_alias,response_model,reasoning_effort,service_tier,effective_service_tier,response_service_tier,executor_type,result,status_code,stream,endpoint,ttft_ms,latency_ms,speed_tps,client_ip,x_forwarded_for,user_agent,input_tokens,output_tokens,reasoning_tokens,cache_read_tokens,cache_creation_tokens,cache_read_rate,total_tokens,cost_usd,configured_total_cost_usd,configured_status,configured_uncached_input_cost_usd,configured_output_cost_usd,configured_cache_read_cost_usd,configured_cache_write_cost_usd,reference_total_cost_usd,reference_status,reference_uncached_input_cost_usd,reference_output_cost_usd,reference_cache_read_cost_usd,reference_cache_write_cost_usd,pricing_snapshot_id,pricing_selection,cost_available", ",")
+	if len(records) != 4 || !reflect.DeepEqual(records[0], wantHeader) {
+		t.Fatalf("CSV header changed: %+v", records[0])
 	}
 	indexes := map[string]int{}
 	for index, column := range records[0] {

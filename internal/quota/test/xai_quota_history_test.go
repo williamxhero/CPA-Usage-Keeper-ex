@@ -34,7 +34,7 @@ func TestXAIActiveRefreshRecordsWeeklyBillingHistoryAndSupportsDeletion(t *testi
 			}},
 		},
 	}}
-	service := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(map[string]quota.ProviderHandler{"xai": handler}))
+	service := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(map[string]quota.ProviderHandler{"xai": handler}), emptyPricingCatalogForTest())
 	if _, err := service.Check(context.Background(), quota.CheckRequest{AuthIndex: "xai-auth", Source: quota.RefreshSourceManual}); err != nil {
 		service.StopRefreshTasks()
 		t.Fatalf("xai first refresh failed: %v", err)
@@ -57,7 +57,7 @@ func TestXAIActiveRefreshRecordsWeeklyBillingHistoryAndSupportsDeletion(t *testi
 	}
 	service.StopRefreshTasks()
 
-	readService := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(nil))
+	readService := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(nil), emptyPricingCatalogForTest())
 	defer readService.StopRefreshTasks()
 	history, err := readService.GetCodexQuotaHistory(context.Background(), quota.CodexQuotaHistoryRequest{
 		AuthIndex: "xai-auth",
@@ -119,7 +119,7 @@ func TestXAIActiveRefreshSkipsZeroUsageAndMissingTotalPercent(t *testing.T) {
 
 	baseReset := time.Now().Add(7 * 24 * time.Hour).Truncate(time.Second)
 	handler := &recordingProviderHandler{}
-	service := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(map[string]quota.ProviderHandler{"xai": handler}))
+	service := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(map[string]quota.ProviderHandler{"xai": handler}), emptyPricingCatalogForTest())
 
 	// 1. 仅返回 productUsage 而缺失总 CreditUsagePercent 时，不得伪造历史观测。
 	handler.output = quota.ProviderOutput{
@@ -207,7 +207,7 @@ func TestXAIActiveRefreshFixesObservedAtBeforeSlowMonthlyFinishes(t *testing.T) 
 	}
 	configs := quota.DefaultProviderConfigs()
 	provider := quota.NewXAIProvider(caller, configs.XAIWeekly, configs.XAIMonthly)
-	service := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(map[string]quota.ProviderHandler{"xai": provider}))
+	service := quota.NewServiceWithRegistry(db, quota.NewProviderRegistry(map[string]quota.ProviderHandler{"xai": provider}), emptyPricingCatalogForTest())
 
 	done := make(chan error, 1)
 	go func() {

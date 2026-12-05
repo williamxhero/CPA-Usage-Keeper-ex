@@ -206,15 +206,10 @@ func (s *Service) GetCodexQuotaHistory(ctx context.Context, request CodexQuotaHi
 		}
 		return codexQuotaHistoryResponseFromStoredRepository(stored), nil
 	}
-	var history repositorydto.CodexQuotaEfficiencyHistory
-	spec, _ := repositorydto.LookupQuotaHistoryProvider(provider)
-	// Model-scoped providers (e.g. Antigravity) keep the parent zero-event-scan
-	// persisted history path; DualCosts streaming remains for whole-account providers.
-	if s.pricing != nil && !spec.ModelScoped {
-		history, err = repository.BuildCodexQuotaEfficiencyHistory(ctx, s.db, query, s.pricing.NewResolver())
-	} else {
-		history, err = repository.BuildCodexQuotaEfficiencyHistory(ctx, s.db, query)
-	}
+	// History API always uses the persisted ordinary path (zero usage_events scan).
+	// DualCosts streaming stays available only when callers pass an explicit Resolver
+	// into BuildCodexQuotaEfficiencyHistory.
+	history, err := repository.BuildCodexQuotaEfficiencyHistory(ctx, s.db, query)
 	if err != nil {
 		return response, fmt.Errorf("get codex quota history: %w", err)
 	}
@@ -294,7 +289,7 @@ func codexQuotaHistoryCycleFromRepository(cycle repositorydto.CodexQuotaEfficien
 			TokensPerPoint:        transition.TokensPerPoint,
 			CostPerPoint:          transition.CostPerPoint,
 			CostPerPointAvailable: transition.CostPerPointAvailable,
-			DualCostsPerPoint:     transition.DualCostsPerPoint.Normalized(),
+			DualCostsPerPoint:     dualCostsOrUnavailable(transition.DualCostsPerPoint),
 		})
 	}
 	return response
@@ -306,6 +301,16 @@ func cloneCodexQuotaHistoryInt(value *int) *int {
 	}
 	cloned := *value
 	return &cloned
+}
+
+func dualCostsOrUnavailable(dual *pricing.DualCosts) pricing.DualCosts {
+	if dual == nil {
+		return pricing.DualCosts{
+			Configured: pricing.PriceEstimate{Status: "unavailable", Source: "stored", UnavailableReason: "stored_cost_source"},
+			Reference:  pricing.PriceEstimate{Status: "unavailable", Source: "stored", UnavailableReason: "stored_cost_source"},
+		}
+	}
+	return dual.Normalized()
 }
 
 func codexQuotaHistoryUsageFromRepository(usage repositorydto.CodexQuotaEfficiencyUsage) CodexQuotaHistoryUsage {
@@ -322,7 +327,7 @@ func codexQuotaHistoryUsageFromRepository(usage repositorydto.CodexQuotaEfficien
 		TotalTokens:         usage.TotalTokens,
 		TotalCostUSD:        usage.TotalCostUSD,
 		CostAvailable:       usage.CostAvailable,
-		DualCosts:           usage.DualCosts.Normalized(),
+		DualCosts:           dualCostsOrUnavailable(usage.DualCosts),
 	}
 }
 

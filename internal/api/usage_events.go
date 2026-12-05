@@ -718,6 +718,21 @@ var usageEventsExportCSVHeader = []string{
 	"cache_read_rate",
 	"total_tokens",
 	"cost_usd",
+	"configured_total_cost_usd",
+	"configured_status",
+	"configured_uncached_input_cost_usd",
+	"configured_output_cost_usd",
+	"configured_cache_read_cost_usd",
+	"configured_cache_write_cost_usd",
+	"reference_total_cost_usd",
+	"reference_status",
+	"reference_uncached_input_cost_usd",
+	"reference_output_cost_usd",
+	"reference_cache_read_cost_usd",
+	"reference_cache_write_cost_usd",
+	"pricing_snapshot_id",
+	"pricing_selection",
+	"cost_available",
 }
 
 func writeUsageEventsJSONExport(c *gin.Context, stream usageEventStreamFunc, resolver usageIdentityResolver, apiKeyInfos map[string]analysisAPIKeyInfo) error {
@@ -787,7 +802,11 @@ func writeUsageEventsCSVExport(c *gin.Context, stream usageEventStreamFunc, reso
 		if err := begin(); err != nil {
 			return err
 		}
-		if err := writer.Write(usageEventExportCSVRecord(buildUsageEventExportPayload(row, resolver, apiKeyInfos))); err != nil {
+		record, err := usageEventExportCSVRecord(buildUsageEventExportPayload(row, resolver, apiKeyInfos))
+		if err != nil {
+			return err
+		}
+		if err := writer.Write(record); err != nil {
 			return err
 		}
 		count++
@@ -883,7 +902,12 @@ func requestLogAttachmentDisposition(filename string) string {
 	return `attachment; filename="` + fallback + `"; filename*=UTF-8''` + url.PathEscape(sanitizeAttachmentFilenameStar(original))
 }
 
-func usageEventExportCSVRecord(event usageEventExportPayload) []string {
+func usageEventExportCSVRecord(event usageEventExportPayload) ([]string, error) {
+	selection, err := json.Marshal(event.PricingSelection)
+	if err != nil {
+		return nil, err
+	}
+	dualCosts := event.DualCosts.Normalized()
 	return []string{
 		event.ID,
 		event.Timestamp,
@@ -919,7 +943,22 @@ func usageEventExportCSVRecord(event usageEventExportPayload) []string {
 		formatOptionalFloat64(event.CacheReadRate),
 		strconv.FormatInt(event.TotalTokens, 10),
 		strconv.FormatFloat(event.CostUSD, 'f', -1, 64),
-	}
+		formatOptionalFloat64(dualCosts.Configured.TotalCostUSD),
+		dualCosts.Configured.Status,
+		strconv.FormatFloat(dualCosts.Configured.UncachedInputCostUSD, 'f', -1, 64),
+		strconv.FormatFloat(dualCosts.Configured.OutputCostUSD, 'f', -1, 64),
+		strconv.FormatFloat(dualCosts.Configured.CacheReadCostUSD, 'f', -1, 64),
+		strconv.FormatFloat(dualCosts.Configured.CacheWriteCostUSD, 'f', -1, 64),
+		formatOptionalFloat64(dualCosts.Reference.TotalCostUSD),
+		dualCosts.Reference.Status,
+		strconv.FormatFloat(dualCosts.Reference.UncachedInputCostUSD, 'f', -1, 64),
+		strconv.FormatFloat(dualCosts.Reference.OutputCostUSD, 'f', -1, 64),
+		strconv.FormatFloat(dualCosts.Reference.CacheReadCostUSD, 'f', -1, 64),
+		strconv.FormatFloat(dualCosts.Reference.CacheWriteCostUSD, 'f', -1, 64),
+		event.PricingSnapshotID,
+		string(selection),
+		strconv.FormatBool(event.CostAvailable),
+	}, nil
 }
 
 func formatOptionalInt64(value *int64) string {

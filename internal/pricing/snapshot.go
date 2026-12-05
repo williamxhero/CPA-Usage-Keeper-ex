@@ -3,6 +3,7 @@ package pricing
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -111,15 +112,24 @@ func CompileSnapshot(configs []ModelConfig) (*Snapshot, error) {
 		return snapshot.modelConfigs[i].Pricing.Model < snapshot.modelConfigs[j].Pricing.Model
 	})
 	// Keep the complete configuration read view for legacy snapshots too. This
-	// is metadata only: current resolvers keep their existing compiled models,
-	// and only CompilePricingSnapshot installs stored pricing branches.
+	// is metadata only for resolvers; List/Save still need BranchesJSON decoded
+	// so ApplyPricingSync cannot appear to wipe stored branches on readback.
 	snapshot.pricingConfigs = make([]ModelPricingConfig, 0, len(snapshot.modelConfigs))
 	for _, model := range snapshot.modelConfigs {
 		price := model.Pricing
+		branches := make([]PriceBranch, 0)
+		if strings.TrimSpace(price.BranchesJSON) != "" {
+			if err := json.Unmarshal([]byte(price.BranchesJSON), &branches); err != nil {
+				return nil, fmt.Errorf("decode branches for model %q: %w", price.Model, err)
+			}
+		}
+		if branches == nil {
+			branches = []PriceBranch{}
+		}
 		snapshot.pricingConfigs = append(snapshot.pricingConfigs, ModelPricingConfig{
 			Model: price.Model, PricingStyle: price.PricingStyle,
 			BasePrices:      BasePrices{Input: price.PromptPricePer1M, Output: price.CompletionPricePer1M, CacheRead: price.CacheReadPricePer1M, CacheWrite: price.CacheWritePricePer1M},
-			ModelMultiplier: *price.PriceMultiplier, ConditionalMultipliers: cloneRules(model.Rules), Branches: []PriceBranch{},
+			ModelMultiplier: *price.PriceMultiplier, ConditionalMultipliers: cloneRules(model.Rules), Branches: branches,
 		})
 	}
 	id := make([]byte, 16)

@@ -86,9 +86,10 @@ func TestQuotaWindowDualCostsClearFailedFallbackAndNormalizeEmptyGroup(t *testin
 
 func TestQuotaHistoryDualCostsJSONAndCloneContract(t *testing.T) {
 	dual := quotaTestDualCosts()
+	scaled := dual.Scale(.5)
 	history := repositorydto.CodexQuotaEfficiencyHistory{PricingSnapshotID: "pinned-id", Cycles: []repositorydto.CodexQuotaEfficiencyCycle{{
-		Usage:       repositorydto.CodexQuotaEfficiencyUsage{TotalCostUSD: 6, CostAvailable: true, PricingSnapshotID: "pinned-id", DualCosts: dual},
-		Transitions: []repositorydto.CodexQuotaEfficiencyTransition{{PercentagePoints: 2, CostPerPoint: 3, CostPerPointAvailable: true, Usage: repositorydto.CodexQuotaEfficiencyUsage{DualCosts: dual}, DualCostsPerPoint: dual.Scale(.5)}},
+		Usage:       repositorydto.CodexQuotaEfficiencyUsage{TotalCostUSD: 6, CostAvailable: true, PricingSnapshotID: "pinned-id", DualCosts: &dual},
+		Transitions: []repositorydto.CodexQuotaEfficiencyTransition{{PercentagePoints: 2, CostPerPoint: 3, CostPerPointAvailable: true, Usage: repositorydto.CodexQuotaEfficiencyUsage{DualCosts: &dual}, DualCostsPerPoint: &scaled}},
 	}}}
 	actual := codexQuotaHistoryResponseFromRepository(history)
 	body, err := json.Marshal(actual)

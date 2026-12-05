@@ -435,9 +435,10 @@ func (a *dualCodexQuotaEfficiencyUsageAccumulator) add(event dualCodexQuotaEffic
 	subject.AuthType = "oauth" // The stream WHERE clause proves this exact type.
 	// Reference normalization is per event, never the legacy pricing group's token sum.
 	cost := resolver.Calculate(subject)
-	a.target.DualCosts.Reference.Merge(cost.DualCosts().Reference)
+	dual := a.ensureDualCosts()
+	dual.Reference.Merge(cost.DualCosts().Reference)
 	if resolver.UsesPricingOverride(subject) {
-		a.target.DualCosts.Configured.Merge(cost.DualCosts().Configured)
+		dual.Configured.Merge(cost.DualCosts().Configured)
 		a.target.TotalCostUSD += cost.Cost.TotalCostUSD
 		if !cost.Available {
 			a.target.CostAvailable = false
@@ -482,13 +483,23 @@ func (a *dualCodexQuotaEfficiencyUsageAccumulator) finalize(authIndex string, co
 			cost.Available = false
 		}
 		a.target.TotalCostUSD += cost.Cost.TotalCostUSD
-		a.target.DualCosts.Configured.Merge(cost.DualCosts().Configured)
+		a.ensureDualCosts().Configured.Merge(cost.DualCosts().Configured)
 		if !cost.Available {
 			a.target.CostAvailable = false
 		}
 	}
-	a.target.DualCosts = a.target.DualCosts.Normalized()
+	if a.target.DualCosts != nil {
+		normalized := a.target.DualCosts.Normalized()
+		a.target.DualCosts = &normalized
+	}
 	a.target.PricingSnapshotID = costResolver.SnapshotID()
+}
+
+func (a *dualCodexQuotaEfficiencyUsageAccumulator) ensureDualCosts() *pricing.DualCosts {
+	if a.target.DualCosts == nil {
+		a.target.DualCosts = &pricing.DualCosts{}
+	}
+	return a.target.DualCosts
 }
 
 func dualFinalizeCodexQuotaEfficiencyTransitions(cycle *repositorydto.CodexQuotaEfficiencyCycle) {
@@ -498,8 +509,9 @@ func dualFinalizeCodexQuotaEfficiencyTransitions(cycle *repositorydto.CodexQuota
 		transition.TokensPerPoint = float64(transition.Usage.TotalTokens) / points
 		transition.CostPerPoint = transition.Usage.TotalCostUSD / points
 		transition.CostPerPointAvailable = transition.Usage.CostAvailable
-		if points > 0 {
-			transition.DualCostsPerPoint = transition.Usage.DualCosts.Scale(1 / points)
+		if points > 0 && transition.Usage.DualCosts != nil {
+			scaled := transition.Usage.DualCosts.Scale(1 / points)
+			transition.DualCostsPerPoint = &scaled
 		}
 	}
 }
