@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -30,6 +31,11 @@ type usageEventsResponse struct {
 	TotalPages        int                 `json:"total_pages"`
 	NextCursor        string              `json:"next_cursor,omitempty"`
 	HasMore           bool                `json:"has_more"`
+	LiveCursor        string              `json:"live_cursor,omitempty"`
+	RangeStart        string              `json:"range_start,omitempty"`
+	RangeEnd          string              `json:"range_end,omitempty"`
+	EndExclusive      *bool               `json:"end_exclusive,omitempty"`
+	SnapshotAt        string              `json:"snapshot_at,omitempty"`
 }
 
 type usageSourceFilterOption struct {
@@ -165,6 +171,7 @@ func registerUsageEventsRoute(
 	requestLogProvider service.RequestLogProvider,
 	requestLogDownloadTokens *requestLogDownloadTokenStore,
 	requestLogAccessEnabled bool,
+	usageEventsLiveEnabled bool,
 ) {
 	exportSlots := make(chan struct{}, usageEventsExportMaxConcurrency)
 
@@ -192,7 +199,14 @@ func registerUsageEventsRoute(
 			return
 		}
 
-		filter, err := parseUsageFilterQuery(c.Request, timeutil.NormalizeStorageTime(time.Now()))
+		includeLive, err := parseUsageEventsIncludeLive(c.Request)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+
+		anchor := timeutil.NormalizeStorageTime(currentUsageEventsLiveRuntime().now())
+		filter, err := parseUsageFilterQuery(c.Request, anchor)
 		if err != nil {
 			writeUsageFilterParseError(c, err)
 			return
@@ -201,11 +215,31 @@ func registerUsageEventsRoute(
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
+		if includeLive {
+			if err := validateUsageEventsIncludeLiveQuery(c.Request, filter); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			setNoStoreHeaders(c)
+		}
 
-		rows, err := usageProvider.ListUsageEvents(c.Request.Context(), filter)
-		if err != nil {
-			writeInternalError(c, "list usage events failed", err)
-			return
+		var rows *servicedto.UsageEventsPage
+		var liveCursor string
+		if liveProvider, ok := usageProvider.(service.UsageEventsLiveProvider); includeLive && usageEventsLiveEnabled && ok {
+			// 在单一只读事务内同时拿到全局高水位与首屏，供后续 SSE 无重复 COUNT 续接。
+			var high int64
+			rows, high, err = liveProvider.LiveSnapshot(c.Request.Context(), filter)
+			if err != nil {
+				writeInternalError(c, "list usage events failed", err)
+				return
+			}
+			liveCursor = encodeUsageEventsLiveCursor(high, anchor, usageEventsLiveScopeHash(filter))
+		} else {
+			rows, err = usageProvider.ListUsageEvents(c.Request.Context(), filter)
+			if err != nil {
+				writeInternalError(c, "list usage events failed", err)
+				return
+			}
 		}
 
 		identities, err := loadUsageResolutionData(c, usageIdentityProvider)
@@ -223,7 +257,7 @@ func registerUsageEventsRoute(
 			lastEvent := rows.Events[len(rows.Events)-1]
 			nextCursor = encodeUsageEventsCursor(lastEvent.Timestamp, lastEvent.ID)
 		}
-		c.JSON(http.StatusOK, usageEventsResponse{
+		response := usageEventsResponse{
 			PricingSnapshotID: rows.PricingSnapshotID,
 			Events:            buildUsageEventsPayload(rows.Events, resolver, apiKeyInfos),
 			TotalCount:        rows.TotalCount,
@@ -232,7 +266,16 @@ func registerUsageEventsRoute(
 			TotalPages:        rows.TotalPages,
 			NextCursor:        nextCursor,
 			HasMore:           rows.HasMore,
-		})
+		}
+		if includeLive {
+			endExclusive := filter.EndExclusive
+			response.LiveCursor = liveCursor
+			response.RangeStart = timeutil.FormatStorageTime(*filter.StartTime)
+			response.RangeEnd = timeutil.FormatStorageTime(*filter.EndTime)
+			response.EndExclusive = &endExclusive
+			response.SnapshotAt = timeutil.FormatStorageTime(anchor)
+		}
+		c.JSON(http.StatusOK, response)
 	})
 
 	router.GET("/usage/events/:id/request-log", func(c *gin.Context) {
@@ -433,6 +476,47 @@ func applyUsageEventsSourceFilter(filter *servicedto.UsageFilter) error {
 	return nil
 }
 
+func parseUsageEventsIncludeLive(req *http.Request) (bool, error) {
+	if req == nil {
+		return false, nil
+	}
+	values, exists := req.URL.Query()["include_live"]
+	if !exists {
+		return false, nil
+	}
+	if len(values) != 1 {
+		return false, fmt.Errorf("invalid include_live")
+	}
+	raw := strings.TrimSpace(values[0])
+	parsed, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("invalid include_live %q", raw)
+	}
+	return parsed, nil
+}
+
+// include_live 只允许用于带固定时间范围的首屏游标请求，拒绝历史翻页、无范围详情或显式 page > 1。
+func validateUsageEventsIncludeLiveQuery(req *http.Request, filter servicedto.UsageFilter) error {
+	if !filter.CursorMode {
+		return fmt.Errorf("include_live requires cursor_mode=true")
+	}
+	if filter.CursorTimestamp != nil || (req != nil && strings.TrimSpace(req.URL.Query().Get("cursor")) != "") {
+		return fmt.Errorf("include_live cannot be combined with cursor")
+	}
+	if filter.StartTime == nil || filter.EndTime == nil {
+		return fmt.Errorf("include_live requires a valid usage range")
+	}
+	if req != nil {
+		if pageValue := strings.TrimSpace(req.URL.Query().Get("page")); pageValue != "" {
+			page, err := strconv.Atoi(pageValue)
+			if err != nil || page > 1 {
+				return fmt.Errorf("include_live does not support page > 1")
+			}
+		}
+	}
+	return nil
+}
+
 // 列表结果先按 auth_index 解析展示名，再组装前端需要的事件 payload。
 func buildUsageEventsPayload(rows []servicedto.UsageEventRecord, resolver usageIdentityResolver, apiKeyInfos map[string]analysisAPIKeyInfo) []usageEventPayload {
 	if len(rows) == 0 {
@@ -613,6 +697,7 @@ var usageEventsExportCSVHeader = []string{
 	"response_model",
 	"reasoning_effort",
 	"service_tier",
+	"effective_service_tier",
 	"response_service_tier",
 	"executor_type",
 	"result",
@@ -633,22 +718,6 @@ var usageEventsExportCSVHeader = []string{
 	"cache_read_rate",
 	"total_tokens",
 	"cost_usd",
-	"configured_total_cost_usd",
-	"configured_status",
-	"configured_uncached_input_cost_usd",
-	"configured_output_cost_usd",
-	"configured_cache_read_cost_usd",
-	"configured_cache_write_cost_usd",
-	"reference_total_cost_usd",
-	"reference_status",
-	"reference_uncached_input_cost_usd",
-	"reference_output_cost_usd",
-	"reference_cache_read_cost_usd",
-	"reference_cache_write_cost_usd",
-	"pricing_snapshot_id",
-	"pricing_selection",
-	"cost_available",
-	"effective_service_tier",
 }
 
 func writeUsageEventsJSONExport(c *gin.Context, stream usageEventStreamFunc, resolver usageIdentityResolver, apiKeyInfos map[string]analysisAPIKeyInfo) error {
@@ -718,11 +787,7 @@ func writeUsageEventsCSVExport(c *gin.Context, stream usageEventStreamFunc, reso
 		if err := begin(); err != nil {
 			return err
 		}
-		record, err := usageEventExportCSVRecord(buildUsageEventExportPayload(row, resolver, apiKeyInfos))
-		if err != nil {
-			return err
-		}
-		if err := writer.Write(record); err != nil {
+		if err := writer.Write(usageEventExportCSVRecord(buildUsageEventExportPayload(row, resolver, apiKeyInfos))); err != nil {
 			return err
 		}
 		count++
@@ -818,12 +883,7 @@ func requestLogAttachmentDisposition(filename string) string {
 	return `attachment; filename="` + fallback + `"; filename*=UTF-8''` + url.PathEscape(sanitizeAttachmentFilenameStar(original))
 }
 
-func usageEventExportCSVRecord(event usageEventExportPayload) ([]string, error) {
-	selection, err := json.Marshal(event.PricingSelection)
-	if err != nil {
-		return nil, err
-	}
-	dualCosts := event.DualCosts.Normalized()
+func usageEventExportCSVRecord(event usageEventExportPayload) []string {
 	return []string{
 		event.ID,
 		event.Timestamp,
@@ -838,6 +898,7 @@ func usageEventExportCSVRecord(event usageEventExportPayload) ([]string, error) 
 		event.ResponseModel,
 		event.ReasoningEffort,
 		event.ServiceTier,
+		formatOptionalCSVText(&event.EffectiveServiceTier),
 		event.ResponseServiceTier,
 		event.ExecutorType,
 		event.Result,
@@ -858,23 +919,7 @@ func usageEventExportCSVRecord(event usageEventExportPayload) ([]string, error) 
 		formatOptionalFloat64(event.CacheReadRate),
 		strconv.FormatInt(event.TotalTokens, 10),
 		strconv.FormatFloat(event.CostUSD, 'f', -1, 64),
-		formatOptionalFloat64(dualCosts.Configured.TotalCostUSD),
-		dualCosts.Configured.Status,
-		strconv.FormatFloat(dualCosts.Configured.UncachedInputCostUSD, 'f', -1, 64),
-		strconv.FormatFloat(dualCosts.Configured.OutputCostUSD, 'f', -1, 64),
-		strconv.FormatFloat(dualCosts.Configured.CacheReadCostUSD, 'f', -1, 64),
-		strconv.FormatFloat(dualCosts.Configured.CacheWriteCostUSD, 'f', -1, 64),
-		formatOptionalFloat64(dualCosts.Reference.TotalCostUSD),
-		dualCosts.Reference.Status,
-		strconv.FormatFloat(dualCosts.Reference.UncachedInputCostUSD, 'f', -1, 64),
-		strconv.FormatFloat(dualCosts.Reference.OutputCostUSD, 'f', -1, 64),
-		strconv.FormatFloat(dualCosts.Reference.CacheReadCostUSD, 'f', -1, 64),
-		strconv.FormatFloat(dualCosts.Reference.CacheWriteCostUSD, 'f', -1, 64),
-		event.PricingSnapshotID,
-		string(selection),
-		strconv.FormatBool(event.CostAvailable),
-		formatOptionalCSVText(&event.EffectiveServiceTier),
-	}, nil
+	}
 }
 
 func formatOptionalInt64(value *int64) string {

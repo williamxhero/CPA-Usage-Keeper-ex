@@ -2,7 +2,6 @@ package test
 
 import (
 	"math"
-	"reflect"
 	"testing"
 	"time"
 
@@ -10,7 +9,7 @@ import (
 	"cpa-usage-keeper/internal/overview"
 )
 
-func TestR1OrdinaryRowsPropagateUnknownFeesOrderIndependently(t *testing.T) {
+func TestOrdinaryRowsRejectUnbackfilledFees(t *testing.T) {
 	now := time.Date(2026, 10, 29, 10, 0, 0, 0, time.UTC)
 	known := 2.5
 	available := true
@@ -18,49 +17,27 @@ func TestR1OrdinaryRowsPropagateUnknownFeesOrderIndependently(t *testing.T) {
 		{ID: 1, APIGroupKey: "key", Model: "model", Timestamp: now, InputTokens: 10, TotalTokens: 10, OutputTokens: 100, LatencyMS: 1000, CostUSD: &known, CostAvailable: &available},
 		{ID: 2, APIGroupKey: "key", Model: "model", Timestamp: now, InputTokens: 20, TotalTokens: 20, OutputTokens: 50, LatencyMS: 1000},
 	}
-	original := append([]entities.UsageEvent(nil), events...)
-	var firstHourly []entities.UsageOverviewHourlyStat
-	var firstDaily []entities.UsageOverviewDailyStat
-	for _, order := range [][]entities.UsageEvent{events, {events[1], events[0]}} {
-		hourly, daily, next, err := overview.BuildOrdinaryRows(order)
-		if err != nil {
-			t.Fatalf("ordinary rows: %v", err)
-		}
-		if next != 2 || len(hourly) != 1 || len(daily) != 1 {
-			t.Fatalf("rows=%d/%d next=%d", len(hourly), len(daily), next)
-		}
-		for _, row := range []struct {
-			cost                           *float64
-			requests, tokens, speedSamples int64
-		}{
-			{hourly[0].CostUSD, hourly[0].RequestCount, hourly[0].TotalTokens, hourly[0].SpeedSampleCount},
-			{daily[0].CostUSD, daily[0].RequestCount, daily[0].TotalTokens, daily[0].SpeedSampleCount},
-		} {
-			if row.cost != nil || row.requests != 2 || row.tokens != 30 || row.speedSamples != 2 {
-				t.Fatalf("unknown fee was made complete: %+v", row)
-			}
-		}
-		if hourly[0].UnavailableCostCount != nil || daily[0].UnavailableCostCount != nil || hourly[0].SpeedTPSSum != 150 || daily[0].SpeedTPSSum != 150 {
-			t.Fatalf("unknown fee/speed state hourly=%+v daily=%+v", hourly[0], daily[0])
-		}
-		if firstHourly != nil && (!reflect.DeepEqual(firstHourly, hourly) || !reflect.DeepEqual(firstDaily, daily)) {
-			t.Fatal("permuting known/unknown events changed output")
-		}
-		firstHourly, firstDaily = hourly, daily
-	}
-	if !reflect.DeepEqual(events, original) {
-		t.Fatal("builder mutated facts")
+	if _, _, _, err := overview.BuildOrdinaryRows(events); err == nil {
+		t.Fatal("ordinary rows accepted an unbackfilled fee")
 	}
 }
 
-func TestR1OrdinaryRowsKeepTenDimensionGrouping(t *testing.T) {
-	base := entities.UsageEvent{ID: 1, Timestamp: time.Date(2026, 10, 29, 10, 0, 0, 0, time.UTC), APIGroupKey: "key", Model: "model", AuthIndex: "auth", ModelAlias: new("alias"), ServiceTier: "tier", ResponseServiceTier: "response", ReasoningEffort: "reasoning", Endpoint: "endpoint", ExecutorType: "executor", TotalTokens: 1}
+func TestOrdinaryRowsKeepSixDimensionGrouping(t *testing.T) {
+	cost := 1.0
+	available := true
+	base := entities.UsageEvent{
+		ID: 1, Timestamp: time.Date(2026, 10, 29, 10, 0, 0, 0, time.UTC),
+		APIGroupKey: "key", Model: "model", AuthIndex: "auth",
+		ServiceTier: "tier", ReasoningEffort: "reasoning",
+		TotalTokens: 1, CostUSD: &cost, CostAvailable: &available,
+	}
 	changes := []func(*entities.UsageEvent){
 		func(e *entities.UsageEvent) { e.Timestamp = e.Timestamp.Add(time.Hour) },
-		func(e *entities.UsageEvent) { e.APIGroupKey = "other" }, func(e *entities.UsageEvent) { e.Model = "other" },
-		func(e *entities.UsageEvent) { e.AuthIndex = "other" }, func(e *entities.UsageEvent) { e.ModelAlias = new("other") },
-		func(e *entities.UsageEvent) { e.ServiceTier = "other" }, func(e *entities.UsageEvent) { e.ResponseServiceTier = "other" },
-		func(e *entities.UsageEvent) { e.ReasoningEffort = "other" }, func(e *entities.UsageEvent) { e.Endpoint = "other" }, func(e *entities.UsageEvent) { e.ExecutorType = "other" },
+		func(e *entities.UsageEvent) { e.APIGroupKey = "other" },
+		func(e *entities.UsageEvent) { e.Model = "other" },
+		func(e *entities.UsageEvent) { e.AuthIndex = "other" },
+		func(e *entities.UsageEvent) { e.ServiceTier = "other" },
+		func(e *entities.UsageEvent) { e.ReasoningEffort = "other" },
 	}
 	for i, change := range changes {
 		t.Run(string(rune('a'+i)), func(t *testing.T) {

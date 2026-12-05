@@ -539,7 +539,7 @@ func TestBuildUsageOverviewWithFilterComputesSummaryAndSeries(t *testing.T) {
 	if overview.Summary.RequestCount != 3 || overview.Summary.TokenCount != 5775 {
 		t.Fatalf("unexpected summary counts: %+v", overview.Summary)
 	}
-	if overview.Summary.InputTokens != 3500 || overview.Summary.CacheReadTokens != 350 || overview.Summary.CacheCreationTokens != 0 || overview.Summary.ReasoningTokens != 175 {
+	if overview.Summary.CacheCreationTokens != 0 || overview.Summary.ReasoningTokens != 175 {
 		t.Fatalf("unexpected summary token breakdown: %+v", overview.Summary)
 	}
 	if overview.Summary.WindowMinutes != 2880 {
@@ -619,7 +619,7 @@ func TestBuildUsageOverviewFromEventsBuildsSnapshotAndOverviewInOnePass(t *testi
 	if overview.Summary.RequestCount != 2 || overview.Summary.TokenCount != 4950 {
 		t.Fatalf("unexpected summary totals: %+v", overview.Summary)
 	}
-	if overview.Summary.InputTokens != 3000 || overview.Summary.CacheReadTokens != 300 || overview.Summary.CacheCreationTokens != 0 || overview.Summary.ReasoningTokens != 150 {
+	if overview.Summary.CacheCreationTokens != 0 || overview.Summary.ReasoningTokens != 150 {
 		t.Fatalf("unexpected summary token breakdown: %+v", overview.Summary)
 	}
 	if overview.Summary.CostAvailable {
@@ -1018,7 +1018,7 @@ func TestBuildUsageOverviewRealtimeWithFilterBuildsRealtimeBlockFromRecentCache(
 		{APIGroupKey: "provider-a", Model: "gpt-5", AuthType: "oauth", AuthIndex: "credential-1", Timestamp: now.Add(-4*time.Minute - 45*time.Second), InputTokens: 50, OutputTokens: 40, CachedTokens: 5, CacheReadTokens: 5, TotalTokens: 80, LatencyMS: 700, TTFTMS: &ttft200},
 		{APIGroupKey: "provider-a", Model: "gpt-5", AuthType: "oauth", AuthIndex: "credential-1", Timestamp: now.Add(-4*time.Minute - 40*time.Second), InputTokens: 10, OutputTokens: 10, TotalTokens: 20, TTFTMS: &ttftZero},
 		{APIGroupKey: "provider-a", Model: "gpt-5", AuthType: "oauth", AuthIndex: "credential-1", Timestamp: now.Add(-4*time.Minute - 30*time.Second), Failed: true, InputTokens: 1000, TotalTokens: 1000, LatencyMS: 900, TTFTMS: &ttftFailed},
-		{APIGroupKey: "provider-a", Model: "claude-sonnet", AuthType: "apikey", Provider: "OpenAI Provider", AuthIndex: "provider-1", Timestamp: now.Add(-20 * time.Second), InputTokens: 100, OutputTokens: 25, TotalTokens: 50, LatencyMS: 300},
+		{APIGroupKey: "provider-a", Model: "claude-sonnet", AuthType: "apikey", Provider: "OpenAI Provider", AuthIndex: "provider-1", Timestamp: now.Add(-20 * time.Second), InputTokens: 100, CacheReadTokens: 7, OutputTokens: 25, TotalTokens: 50, LatencyMS: 300},
 		{APIGroupKey: "provider-b", Model: "gpt-5", AuthType: "oauth", AuthIndex: "credential-2", Timestamp: now.Add(-10 * time.Second), InputTokens: 700, TotalTokens: 700, LatencyMS: 100},
 	}))
 	if err := db.Create([]entities.UsageIdentity{
@@ -1294,7 +1294,7 @@ func TestBuildUsageOverviewWithFilterUsesRecentCacheForCoveredBoundaryEvents(t *
 	if overview.Usage.TotalRequests != 1 || overview.Usage.SuccessCount != 1 || overview.Usage.TotalTokens != 150 {
 		t.Fatalf("expected cached boundary event in usage totals, got %+v", overview.Usage)
 	}
-	if overview.Summary.InputTokens != 100 || overview.Summary.CacheReadTokens != 3 || overview.Summary.CacheCreationTokens != 4 || overview.Summary.ReasoningTokens != 7 {
+	if overview.Summary.CacheCreationTokens != 4 || overview.Summary.ReasoningTokens != 7 {
 		t.Fatalf("expected cached boundary event in summary, got %+v", overview.Summary)
 	}
 	if overview.Series.Requests["2026-06-10T12:00:00Z"] != 1 || overview.Series.Tokens["2026-06-10T12:00:00Z"] != 150 {

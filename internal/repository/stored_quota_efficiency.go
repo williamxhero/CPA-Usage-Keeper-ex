@@ -230,14 +230,7 @@ func BuildStoredCodexQuotaEfficiencyHistory(ctx context.Context, db *gorm.DB, qu
 }
 
 func storedCodexWindowRoleFromQuotaKey(quotaKey string) (string, bool) {
-	switch quotaKey {
-	case codexPrimaryQuotaKey:
-		return string(entities.CodexQuotaWindowRolePrimary), true
-	case codexSecondaryQuotaKey:
-		return string(entities.CodexQuotaWindowRoleSecondary), true
-	default:
-		return "", false
-	}
+	return repositorydto.QuotaWindowRole("codex", quotaKey)
 }
 
 func storedCodexQuotaEfficiencyWindowKind(windowSeconds int64) *string {

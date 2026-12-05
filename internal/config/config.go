@@ -111,6 +111,8 @@ type Config struct {
 	LoginPassword string
 	// AuthSessionTTL 是登录 session 有效时长。
 	AuthSessionTTL time.Duration
+	// HideAPIKeyPlaintext 控制 API Key 设置接口是否省略明文。
+	HideAPIKeyPlaintext bool
 	// OIDC 是可选的管理员身份平台登录；配置加载只做本地校验。
 	OIDC oidc.Config
 }
@@ -236,6 +238,10 @@ func Load(options LoadOptions) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	hideAPIKeyPlaintext, err := getBool("HIDE_API_KEY_PLAINTEXT", false)
+	if err != nil {
+		return nil, err
+	}
 	if authSessionTTL <= 0 {
 		return nil, fmt.Errorf("AUTH_SESSION_TTL must be positive")
 	}
@@ -339,6 +345,7 @@ func Load(options LoadOptions) (*Config, error) {
 		AuthEnabled:                     authEnabled,
 		LoginPassword:                   strings.TrimSpace(os.Getenv("LOGIN_PASSWORD")),
 		AuthSessionTTL:                  authSessionTTL,
+		HideAPIKeyPlaintext:           hideAPIKeyPlaintext,
 		OIDC:                            oidcConfig,
 	}
 	if appHost := strings.TrimSpace(options.AppHost); appHost != "" {

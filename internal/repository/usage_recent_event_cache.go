@@ -33,6 +33,9 @@ const (
 	RecentUsageIdentityAIProvider
 )
 
+// RecentUsageIdentityCredential 与 AuthFile 同值，兼容父仓库命名。
+const RecentUsageIdentityCredential = RecentUsageIdentityAuthFile
+
 // RecentUsageEvent 是 Overview 边界补偿和 realtime 共用的最近事件最小投影。
 type RecentUsageEvent struct {
 	// Timestamp 是事件时间，所有入缓存路径都会先归一化到项目配置时区。

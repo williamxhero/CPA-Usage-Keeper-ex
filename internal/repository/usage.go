@@ -1619,13 +1619,15 @@ type usageOverviewRealtimeLatencyPair struct {
 }
 
 type usageOverviewRealtimeTopAccumulator struct {
-	key           string
-	label         string
-	tokens        int64
-	requests      int64
-	costUSD       float64
-	costAvailable bool
-	dualCosts     pricing.DualCosts
+	key             string
+	label           string
+	tokens          int64
+	inputTokens     int64
+	cacheReadTokens int64
+	requests        int64
+	costUSD         float64
+	costAvailable   bool
+	dualCosts       pricing.DualCosts
 }
 
 type usageOverviewRealtimeEvent struct {
@@ -1936,17 +1938,19 @@ func applyUsageOverviewRealtimeRequestToTotals(totals map[string]*usageOverviewR
 func applyUsageOverviewRealtimeTokenUsage(realtimeEvent usageOverviewRealtimeEvent, cost float64, costAvailable bool, modelUsage, apiKeyUsage, authFileUsage, aiProviderUsage map[string]*usageOverviewRealtimeTopAccumulator, identityLookup analysisIdentityLookup, dual ...pricing.DualCosts) {
 	event := realtimeEvent.event
 	// token share 的模型维度只统计成功且有 token 的请求。
-	applyUsageOverviewRealtimeTokenUsageToTotals(modelUsage, normalizeUsageOverviewDimension(event.Model), normalizeUsageOverviewDimension(event.Model), event.TotalTokens, cost, costAvailable, dual...)
+	applyUsageOverviewRealtimeTokenUsageToTotals(modelUsage, normalizeUsageOverviewDimension(event.Model), normalizeUsageOverviewDimension(event.Model), &event, cost, costAvailable, dual...)
 	// token share 的 API Key 维度同样按 api_group_key 聚合。
-	applyUsageOverviewRealtimeTokenUsageToTotals(apiKeyUsage, normalizeUsageOverviewDimension(event.APIGroupKey), normalizeUsageOverviewDimension(event.APIGroupKey), event.TotalTokens, cost, costAvailable, dual...)
+	applyUsageOverviewRealtimeTokenUsageToTotals(apiKeyUsage, normalizeUsageOverviewDimension(event.APIGroupKey), normalizeUsageOverviewDimension(event.APIGroupKey), &event, cost, costAvailable, dual...)
 	// 身份维度 token 聚合保持和请求数相同的身份解析策略。
 	applyUsageOverviewRealtimeIdentityTokenUsage(realtimeEvent, authFileUsage, aiProviderUsage, identityLookup, cost, costAvailable, dual...)
 }
 
-func applyUsageOverviewRealtimeTokenUsageToTotals(totals map[string]*usageOverviewRealtimeTopAccumulator, key, label string, tokens int64, cost float64, costAvailable bool, dual ...pricing.DualCosts) {
-	// 同一个 key 的 token/cost 累加到同一当前用量 accumulator。
+func applyUsageOverviewRealtimeTokenUsageToTotals(totals map[string]*usageOverviewRealtimeTopAccumulator, key, label string, event *entities.UsageEvent, cost float64, costAvailable bool, dual ...pricing.DualCosts) {
+	// 缓存率使用该维度的原始 token 总数计算，与费用共用成功请求集合。
 	item := usageOverviewRealtimeTopItem(totals, key, label)
-	item.tokens += tokens
+	item.tokens += event.TotalTokens
+	item.inputTokens += event.InputTokens
+	item.cacheReadTokens += event.CacheReadTokens
 	item.costUSD += cost
 	if len(dual) > 0 {
 		item.dualCosts.Merge(dual[0])
@@ -1983,10 +1987,10 @@ func applyUsageOverviewRealtimeIdentityTokenUsage(realtimeEvent usageOverviewRea
 	// token 累计使用和 request 累计相同的身份解析结果，避免两类统计对不上。
 	authFile, aiProvider := usageOverviewRealtimeIdentityTargets(realtimeEvent, identityLookup)
 	if authFile != nil {
-		applyUsageOverviewRealtimeTokenUsageToTotals(authFileUsage, authFile.identity, authFile.label, event.TotalTokens, cost, costAvailable, dual...)
+		applyUsageOverviewRealtimeTokenUsageToTotals(authFileUsage, authFile.identity, authFile.label, &event, cost, costAvailable, dual...)
 	}
 	if aiProvider != nil {
-		applyUsageOverviewRealtimeTokenUsageToTotals(aiProviderUsage, aiProvider.identity, aiProvider.label, event.TotalTokens, cost, costAvailable, dual...)
+		applyUsageOverviewRealtimeTokenUsageToTotals(aiProviderUsage, aiProvider.identity, aiProvider.label, &event, cost, costAvailable, dual...)
 	}
 }
 
@@ -2240,13 +2244,15 @@ func finalizeUsageOverviewRealtimeTopItems(totals map[string]*usageOverviewRealt
 			share = (float64(item.tokens) / float64(totalTokens)) * 100
 		}
 		result = append(result, dto.RealtimeUsageTopItemRecord{
-			Key:       item.key,
-			Label:     item.label,
-			Tokens:    item.tokens,
-			Requests:  item.requests,
-			CostUSD:   usageOverviewRealtimeCostPtr(item.costUSD, item.costAvailable),
-			DualCosts: item.dualCosts.Normalized(),
-			Share:     share,
+			Key:             item.key,
+			Label:           item.label,
+			Tokens:          item.tokens,
+			InputTokens:     item.inputTokens,
+			CacheReadTokens: item.cacheReadTokens,
+			Requests:        item.requests,
+			CostUSD:         usageOverviewRealtimeCostPtr(item.costUSD, item.costAvailable),
+			DualCosts:       item.dualCosts.Normalized(),
+			Share:           share,
 		})
 	}
 	return result

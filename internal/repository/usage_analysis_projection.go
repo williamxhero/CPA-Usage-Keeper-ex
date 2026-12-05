@@ -44,7 +44,8 @@ var analysisOverviewProjectionFixedColumns = [...]string{
 	"api_group_key",
 	"model",
 	"auth_index",
-	"model_alias",
+	"service_tier",
+	"reasoning_effort",
 	"request_count",
 	"input_tokens",
 	"output_tokens",
@@ -57,21 +58,10 @@ var analysisOverviewProjectionFixedColumns = [...]string{
 }
 
 func analysisOverviewProjectionColumns(activeFields pricing.ActiveFields) string {
-	columns := make([]string, 0, len(analysisOverviewProjectionFixedColumns)+activeFields.Len())
-	seen := make(map[string]struct{}, len(analysisOverviewProjectionFixedColumns)+activeFields.Len())
-	for _, column := range analysisOverviewProjectionFixedColumns {
-		columns = append(columns, column)
-		seen[column] = struct{}{}
-	}
-	// 价格维度只能来自编译后的固定枚举；展示必需列已固定读取，这里只追加实际启用且未重复的条件列。
-	for _, column := range UsagePricingDimensionColumns(activeFields) {
-		if _, ok := seen[column]; ok {
-			continue
-		}
-		columns = append(columns, column)
-		seen[column] = struct{}{}
-	}
-	return strings.Join(columns, ", ")
+	_ = activeFields
+	// Six-dimension overview stats no longer store model_alias / response /
+	// endpoint / executor_type; keep the projection aligned with the table.
+	return strings.Join(analysisOverviewProjectionFixedColumns[:], ", ")
 }
 
 func loadAnalysisOverviewHourlyStatsWithFilter(db *gorm.DB, filter dto.UsageQueryFilter, start, end time.Time, activeFields pricing.ActiveFields) ([]analysisOverviewStatProjection, error) {

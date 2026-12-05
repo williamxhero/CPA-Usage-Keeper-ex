@@ -58,6 +58,7 @@ type OptionalProviders struct {
 	ErrorEvents            service.ErrorEventProvider
 	Quota                  QuotaProvider
 	CPAAPIKeys             service.CPAAPIKeyProvider
+	HideAPIKeyPlaintext    bool
 	Credentials            service.CredentialsManagementProvider
 	CredentialStatus       service.CredentialStatusProvider
 	CredentialPriority     service.CredentialPriorityProvider
@@ -121,6 +122,7 @@ func NewRouter(
 	var errorEventProvider service.ErrorEventProvider
 	var quotaProvider QuotaProvider
 	var cpaAPIKeyProvider service.CPAAPIKeyProvider
+	var hideAPIKeyPlaintext bool
 	var credentialsProvider service.CredentialsManagementProvider
 	var credentialStatusProvider service.CredentialStatusProvider
 	var credentialPriorityProvider service.CredentialPriorityProvider
@@ -143,6 +145,7 @@ func NewRouter(
 		errorEventProvider = optionalProviders[0].ErrorEvents
 		quotaProvider = optionalProviders[0].Quota
 		cpaAPIKeyProvider = optionalProviders[0].CPAAPIKeys
+		hideAPIKeyPlaintext = optionalProviders[0].HideAPIKeyPlaintext
 		credentialsProvider = optionalProviders[0].Credentials
 		credentialStatusProvider = optionalProviders[0].CredentialStatus
 		credentialPriorityProvider = optionalProviders[0].CredentialPriority
@@ -175,7 +178,7 @@ func NewRouter(
 	registerUsageOverviewRoute(adminProtected, usageProvider, cpaAPIKeyProvider)
 	registerUsageActivityRoute(adminProtected, usageProvider)
 	registerUsageAnalysisRoute(adminProtected, usageProvider, cpaAPIKeyProvider)
-	registerUsageEventsRoute(adminProtected, usageProvider, usageIdentityProvider, cpaAPIKeyProvider, requestLogProvider, requestLogDownloadTokens, statusConfig.CPARequestLogAccessEnabled)
+	registerUsageEventsRoute(adminProtected, usageProvider, usageIdentityProvider, cpaAPIKeyProvider, requestLogProvider, requestLogDownloadTokens, statusConfig.CPARequestLogAccessEnabled, usageEventsLive != nil)
 	registerStoredUsageEventsRoutes(adminProtected, storedUsageEventsProvider, usageIdentityProvider, cpaAPIKeyProvider)
 	registerStoredUsageOverviewRoute(adminProtected, storedUsageOverviewProvider)
 	registerStoredUsageComparisonsRoute(adminProtected, storedUsageComparisonsProvider)
@@ -186,7 +189,7 @@ func NewRouter(
 	registerCredentialStatusRoutes(adminProtected, credentialStatusProvider)
 	registerCredentialPriorityRoutes(adminProtected, credentialPriorityProvider)
 	registerAuthSessionManagementRoutes(adminProtected, authHandler)
-	registerCPAAPIKeyRoutes(adminProtected, cpaAPIKeyProvider, usageProvider)
+	registerCPAAPIKeyRoutes(adminProtected, cpaAPIKeyProvider, usageProvider, hideAPIKeyPlaintext)
 	registerPricingRoutes(adminProtected, pricingProvider, credentialSyncProvider)
 	if storedPricingProvider != nil {
 		registerCompletePricingRoutes(adminProtected, storedPricingProvider)

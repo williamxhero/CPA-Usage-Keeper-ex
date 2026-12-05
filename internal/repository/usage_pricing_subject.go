@@ -37,14 +37,16 @@ func UsageEventRecordCostSubject(record dto.UsageEventRecord) pricing.CostSubjec
 }
 
 func UsageOverviewHourlyCostSubject(row entities.UsageOverviewHourlyStat) pricing.CostSubject {
-	return newUsagePricingCostSubject(row.APIGroupKey, row.Model, row.AuthIndex, row.ModelAlias,
-		row.ServiceTier, row.ResponseServiceTier, row.ReasoningEffort, row.Endpoint, row.ExecutorType,
+	// Runtime overview buckets are six-dimensional; alias/response/endpoint/executor stay empty.
+	return newUsagePricingCostSubject(row.APIGroupKey, row.Model, row.AuthIndex, "",
+		row.ServiceTier, "", row.ReasoningEffort, "", "",
 		row.InputTokens, row.OutputTokens, row.CacheReadTokens, row.CacheCreationTokens)
 }
 
 func UsageOverviewDailyCostSubject(row entities.UsageOverviewDailyStat) pricing.CostSubject {
-	return newUsagePricingCostSubject(row.APIGroupKey, row.Model, row.AuthIndex, row.ModelAlias,
-		row.ServiceTier, row.ResponseServiceTier, row.ReasoningEffort, row.Endpoint, row.ExecutorType,
+	// Runtime overview buckets are six-dimensional; alias/response/endpoint/executor stay empty.
+	return newUsagePricingCostSubject(row.APIGroupKey, row.Model, row.AuthIndex, "",
+		row.ServiceTier, "", row.ReasoningEffort, "", "",
 		row.InputTokens, row.OutputTokens, row.CacheReadTokens, row.CacheCreationTokens)
 }
 

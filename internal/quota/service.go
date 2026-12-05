@@ -17,6 +17,11 @@ import (
 	"gorm.io/gorm"
 )
 
+// QuotaHistoryChangeNotifier 在限额观测写入或周期删除提交后非阻塞唤醒后台汇总。
+type QuotaHistoryChangeNotifier interface {
+	NotifyQuotaHistoryChanged()
+}
+
 type ServiceOptions struct {
 	RefreshWorkerLimit               int
 	QuotaUpstreamResponsesEnabled    bool
@@ -30,6 +35,8 @@ type ServiceOptions struct {
 	PricingCatalog             *pricing.Catalog
 	// StoredWindowStats explicitly opts into persisted fees; current constructors still require PricingCatalog.
 	StoredWindowStats *StoredWindowStatsFactory
+	// QuotaHistoryChangeNotifier 在观测落库或周期删除提交后唤醒限额历史后台持久化汇总。
+	QuotaHistoryChangeNotifier QuotaHistoryChangeNotifier
 }
 
 type Service struct {
@@ -121,6 +128,8 @@ type Service struct {
 	codexQuotaHistoryClosing bool
 	// codexQuotaHistoryCloseOnce 保证重复 StopRefreshTasks 只关闭一次 stop channel。
 	codexQuotaHistoryCloseOnce sync.Once
+	// quotaHistoryChangeNotifier 在观测 flush 或周期删除提交后非阻塞唤醒后台聚合 runner。
+	quotaHistoryChangeNotifier QuotaHistoryChangeNotifier
 }
 
 type CheckRequest struct {
@@ -135,7 +144,6 @@ type CheckResponse struct {
 	Subscription                        *SubscriptionInfo       `json:"subscription,omitempty"`
 	RateLimitResetCreditsAvailableCount *int                    `json:"rateLimitResetCreditsAvailableCount,omitempty"`
 	ClaudeResetGrants                   *ClaudeResetGrantStatus `json:"claudeResetGrants,omitempty"`
-	antigravityHasSeparateArgon         bool
 }
 
 // NewService constructs the current-price service; options must supply a catalog.
@@ -151,8 +159,12 @@ func NewServiceWithOptions(db *gorm.DB, caller ManagementClient, options Service
 }
 
 // NewServiceWithRegistry requires an explicit current-price catalog.
-func NewServiceWithRegistry(db *gorm.DB, registry ProviderRegistry, pricingCatalog *pricing.Catalog) *Service {
-	return NewServiceWithRegistryAndOptions(db, registry, ServiceOptions{PricingCatalog: pricingCatalog})
+func NewServiceWithRegistry(db *gorm.DB, registry ProviderRegistry, pricingCatalog ...*pricing.Catalog) *Service {
+	var catalog *pricing.Catalog
+	if len(pricingCatalog) > 0 {
+		catalog = pricingCatalog[0]
+	}
+	return NewServiceWithRegistryAndOptions(db, registry, ServiceOptions{PricingCatalog: catalog})
 }
 
 // NewServiceWithRegistryAndOptions validates the explicitly selected cost source.
@@ -193,6 +205,7 @@ func NewServiceWithRegistryAndOptions(db *gorm.DB, registry ProviderRegistry, op
 		registry:                           registry,
 		pricing:                            options.PricingCatalog,
 		storedWindowStats:                  options.StoredWindowStats,
+		quotaHistoryChangeNotifier:         options.QuotaHistoryChangeNotifier,
 		quotaUpstreamResponsesEnabled:      options.QuotaUpstreamResponsesEnabled,
 		refreshTasks:                       make(map[string]*RefreshTaskRecord),
 		resetInFlight:                      make(map[string]struct{}),
@@ -383,9 +396,8 @@ func (s *Service) check(ctx context.Context, request CheckRequest, beforeSubscri
 	}
 	response := CheckResponse{
 		ID:                          authIndex,
-		Quota:                       NormalizeQuotaRows(providerOutput),
-		Subscription:                NormalizeSubscription(providerOutput),
-		antigravityHasSeparateArgon: antigravitySeparateArgonObserved(providerOutput),
+		Quota:        NormalizeQuotaRows(providerOutput),
+		Subscription: NormalizeSubscription(providerOutput),
 	}
 	if result, ok := providerOutput.Result.(ClaudeResult); ok && result.Usage != nil {
 		response.ClaudeResetGrants = result.Usage.ResetGrants

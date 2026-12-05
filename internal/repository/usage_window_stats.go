@@ -300,8 +300,9 @@ func sumHourlyUsageWindowTokenStats(db *gorm.DB, authIndex string, start time.Ti
 	if resolver.HasPricingOverrides() {
 		return loadPricedHourlyUsageWindowRows(db, authIndex, start, end, resolver)
 	}
-	dimensions := UsagePricingDimensionColumns(resolver.ActiveFields())
-	groupDimensions := append([]string{"model_alias", "model"}, dimensions[2:]...)
+	// Overview hourly stats are six-dimension only; keep model + service_tier +
+	// reasoning_effort and leave missing alias/response/endpoint/executor empty.
+	dimensions := []string{"model", "service_tier", "reasoning_effort"}
 	selectClause := strings.Join(dimensions, ", ") + ", COALESCE(SUM(total_tokens), 0) AS total_tokens, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens, COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens, COALESCE(SUM(cache_creation_tokens), 0) AS cache_creation_tokens"
 	// hourly 查询直接读取 overview 已经维护好的小时增量表。
 	query := db.Model(&entities.UsageOverviewHourlyStat{}).
@@ -309,8 +310,8 @@ func sumHourlyUsageWindowTokenStats(db *gorm.DB, authIndex string, start time.Ti
 		Select(selectClause).
 		// auth_index + bucket_start 范围可以使用现有 hourly auth_bucket 索引。
 		Where("auth_index = ? AND bucket_start >= ? AND bucket_start < ?", authIndex, timeutil.FormatStorageTime(start), timeutil.FormatStorageTime(end)).
-		// 按 model_alias/model 分组保留现有聚合边界，后续 cost 先按真实 model、再按 alias 回退。
-		Group(strings.Join(groupDimensions, ", "))
+		// 按 model 分组保留现有聚合边界，后续 cost 先按真实 model、再按 alias 回退。
+		Group(strings.Join(dimensions, ", "))
 	// rows 只承接聚合后的少量 model 行。
 	var rows []usageWindowTokenStats
 	// 执行 hourly 聚合查询。
@@ -618,7 +619,7 @@ func loadHourlyUsageWindowReferenceRows(db *gorm.DB, authIndex string, start, en
 	// hourly dimension. It must not merge cohorts before validating membership.
 	var rows []usageOverviewStatProjection
 	err := db.Model(&entities.UsageOverviewHourlyStat{}).
-		Select("bucket_start, api_group_key, model, auth_index, model_alias, service_tier, response_service_tier, reasoning_effort, endpoint, executor_type, request_count, total_tokens, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens").
+		Select("bucket_start, api_group_key, model, auth_index, service_tier, reasoning_effort, request_count, total_tokens, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens").
 		Where("auth_index = ? AND bucket_start >= ? AND bucket_start < ?", authIndex, timeutil.FormatStorageTime(start), timeutil.FormatStorageTime(end)).
 		Scan(&rows).Error
 	if err != nil {

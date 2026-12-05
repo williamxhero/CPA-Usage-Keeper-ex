@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import { triggerHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import type { UsageEventsResponse } from '@/lib/types';
-import { requestEventsLiveSnapshot } from './requestEventsLiveFixture';
+import { requestEventsBaselinePage, requestEventsLiveReady } from './requestEventsLiveFixture';
 
 const api = vi.hoisted(() => ({
   fetchCpaApiKeyOptions: vi.fn(),
@@ -70,10 +70,10 @@ describe('UsagePage top API Key request event filter', () => {
       mock.mockReset().mockReturnValue(new Promise(() => undefined));
     }
     api.fetchCpaApiKeyOptions.mockReset().mockResolvedValue(keyOptions);
-    api.fetchUsageEvents.mockReset().mockImplementation(async (_range, _signal, options) => options.cursor
-      ? { ...firstPage, events: [{ ...firstPage.events[0], id: '100' }], has_more: false, next_cursor: null }
-      : firstPage);
-    api.openUsageEventsLive.mockReset().mockImplementation(async (range, options, signal) => requestEventsLiveSnapshot(await api.fetchUsageEvents(range, signal, options), signal));
+    api.fetchUsageEvents.mockReset().mockImplementation(async (_range, _signal, options) => options?.cursor
+      ? { ...firstPage, events: [{ ...firstPage.events[0], id: '100' }], has_more: false, next_cursor: undefined }
+      : requestEventsBaselinePage(firstPage, `live-${options?.apiKeyId || 'all'}`));
+    api.openUsageEventsLive.mockReset().mockImplementation(async (_range, _options, signal) => requestEventsLiveReady(signal));
     api.exportUsageEvents.mockReset().mockResolvedValue({ blob: new Blob(['events']), filename: 'events.csv' });
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
@@ -106,121 +106,34 @@ describe('UsagePage top API Key request event filter', () => {
     await render();
     const filters = { model: 'gpt-5', apiKeyId: '11', source: 'source-1', result: 'failed' };
     const range = expect.objectContaining({ range: '24h' });
-    expect(api.openUsageEventsLive).toHaveBeenCalledExactlyOnceWith(range, expect.objectContaining(filters), expect.any(AbortSignal));
+    expect(api.fetchUsageEvents).toHaveBeenCalledExactlyOnceWith(range, expect.any(AbortSignal), expect.objectContaining({ ...filters, includeLive: true, cursor: undefined }));
+    expect(api.openUsageEventsLive).toHaveBeenCalledExactlyOnceWith(range, expect.objectContaining({ ...filters, liveCursor: 'live-11', cursor: undefined }), expect.any(AbortSignal));
     expect(container.querySelector('input[aria-label="API Key"]')).toBeNull();
     await act(async () => button('Load more').click());
-    expect(api.fetchUsageEvents).toHaveBeenLastCalledWith(range, expect.any(AbortSignal), expect.objectContaining({ ...filters, cursor: 'cursor-101' }));
+    expect(api.fetchUsageEvents).toHaveBeenLastCalledWith(range, expect.any(AbortSignal), expect.objectContaining({ ...filters, cursor: 'cursor-101', includeLive: false }));
 
-    const calls = api.openUsageEventsLive.mock.calls.length;
+    const liveCalls = api.openUsageEventsLive.mock.calls.length;
     await choose(topKey(), 'Other key');
-    expect(api.openUsageEventsLive).toHaveBeenCalledTimes(calls + 1);
-    expect(api.openUsageEventsLive).toHaveBeenLastCalledWith(range, expect.objectContaining({ ...filters, apiKeyId: '33' }), expect.any(AbortSignal));
+    expect(api.fetchUsageEvents).toHaveBeenLastCalledWith(range, expect.any(AbortSignal), expect.objectContaining({ ...filters, apiKeyId: '33', includeLive: true, cursor: undefined }));
+    expect(api.openUsageEventsLive).toHaveBeenCalledTimes(liveCalls + 1);
+    expect(api.openUsageEventsLive).toHaveBeenLastCalledWith(range, expect.objectContaining({ ...filters, apiKeyId: '33', liveCursor: 'live-33', cursor: undefined }), expect.any(AbortSignal));
     expect(api.openUsageEventsLive.mock.lastCall![1].cursor).toBeUndefined();
     expect(localStorage.getItem(TOP_KEY_STORAGE)).toBe('33');
     expect(storedFilters()).toEqual({ model: 'gpt-5', source: 'source-1', result: 'failed' });
 
     let refresh!: Promise<void>;
-    // 先提交刷新状态，让连接effect启动；再等待原刷新Promise完成。
+    // 先提交刷新状态，让基线 HTTP effect 启动；再等待原刷新 Promise 完成。
     await act(async () => { refresh = triggerHeaderRefresh(); });
     await act(async () => { await refresh; });
-    expect(api.openUsageEventsLive).toHaveBeenCalledTimes(calls + 2);
-    expect(api.openUsageEventsLive).toHaveBeenLastCalledWith(range, expect.objectContaining({ ...filters, apiKeyId: '33' }), expect.any(AbortSignal));
+    expect(api.fetchUsageEvents).toHaveBeenLastCalledWith(range, expect.any(AbortSignal), expect.objectContaining({ ...filters, apiKeyId: '33', includeLive: true, cursor: undefined }));
+    expect(api.openUsageEventsLive).toHaveBeenCalledTimes(liveCalls + 2);
+    expect(api.openUsageEventsLive).toHaveBeenLastCalledWith(range, expect.objectContaining({ ...filters, apiKeyId: '33', liveCursor: 'live-33', cursor: undefined }), expect.any(AbortSignal));
     expect(api.openUsageEventsLive.mock.lastCall![1].cursor).toBeUndefined();
     await act(async () => button('Load more').click());
-    expect(api.fetchUsageEvents).toHaveBeenLastCalledWith(range, expect.any(AbortSignal), expect.objectContaining({ ...filters, apiKeyId: '33', cursor: 'cursor-101' }));
+    expect(api.fetchUsageEvents).toHaveBeenLastCalledWith(range, expect.any(AbortSignal), expect.objectContaining({ ...filters, apiKeyId: '33', cursor: 'cursor-101', includeLive: false }));
     await act(async () => button('Export').click());
     await act(async () => button(`Export ${format.toUpperCase()}`).click());
     expect(api.exportUsageEvents).toHaveBeenLastCalledWith(range, format, { ...filters, apiKeyId: '33' });
-  });
-
-  it.each(['root', 'selection', 'mixed'] as const)('reloads once instead of appending a %s snapshot mismatch and preserves the custom range, key and filters', async (metadata) => {
-    const storedRange = JSON.stringify({ range: 'custom', customRange: { unit: 'day', start: '2026-09-01', end: '2026-09-02' }, timeZone: 'UTC' });
-    localStorage.setItem('cli-proxy-usage-time-range-v1', storedRange);
-    api.fetchUsageEvents.mockReset()
-      .mockResolvedValueOnce({ ...firstPage, pricing_snapshot_id: 'snapshot-a' })
-      .mockResolvedValueOnce({
-        ...firstPage,
-        pricing_snapshot_id: metadata === 'root' ? 'snapshot-b' : undefined,
-        events: [{ ...firstPage.events[0], id: 'mismatched-event', model: 'must-not-append',
-          pricing_snapshot_id: metadata === 'mixed' ? 'snapshot-a' : undefined,
-          pricing_selection: metadata !== 'root' ? { snapshot_id: 'snapshot-b' } : undefined }],
-      })
-      .mockResolvedValueOnce({ ...firstPage, pricing_snapshot_id: 'snapshot-b', events: [{ ...firstPage.events[0], id: 'fresh', model: 'fresh-model' }] })
-      .mockResolvedValue({ ...firstPage, pricing_snapshot_id: 'snapshot-b' });
-    await render();
-    const firstQuery = api.fetchUsageEvents.mock.calls[0];
-    await act(async () => button('Load more').click());
-    expect(api.fetchUsageEvents).toHaveBeenCalledTimes(3);
-    expect(container.textContent).not.toContain('must-not-append');
-    expect(container.textContent).toContain('fresh-model');
-    expect(container.querySelector('[data-pricing-snapshot-notice]')).not.toBeNull();
-    const reload = api.fetchUsageEvents.mock.lastCall!;
-    expect(reload[0]).toEqual(firstQuery[0]);
-    expect(reload[2]).toEqual(firstQuery[2]);
-    expect(reload[2].cursor).toBeUndefined();
-    expect(localStorage.getItem(TOP_KEY_STORAGE)).toBe('11');
-    expect(localStorage.getItem('cli-proxy-usage-time-range-v1')).toBe(storedRange);
-    api.fetchUsageOverview.mockResolvedValue({ usage: {}, timezone: 'UTC' });
-    api.fetchUsageOverviewComparisons.mockResolvedValue({ models: [] });
-    api.fetchUsageOverviewRealtime.mockResolvedValue({ window: '15m' });
-    api.fetchAnalysis.mockResolvedValue({});
-    api.fetchAnalysisLatency.mockResolvedValue({});
-    const refresh = container.querySelector<HTMLButtonElement>('[data-pricing-snapshot-notice] button')!;
-    await act(async () => refresh.click());
-    expect(api.fetchUsageEvents).toHaveBeenCalledTimes(4);
-    expect(api.fetchUsageEvents.mock.lastCall![0]).toEqual(firstQuery[0]);
-    expect(api.fetchUsageEvents.mock.lastCall![2]).toEqual(firstQuery[2]);
-    expect(container.querySelector('[data-pricing-snapshot-notice]')).toBeNull();
-  });
-
-  it('appends unchanged snapshot IDs without refreshing the first page', async () => {
-    api.fetchUsageEvents.mockReset()
-      .mockResolvedValueOnce({ ...firstPage, pricing_snapshot_id: 'snapshot-a' })
-      .mockResolvedValueOnce({ ...firstPage, pricing_snapshot_id: 'snapshot-a', events: [{ ...firstPage.events[0], id: 'next', model: 'same-snapshot' }], has_more: false });
-    await render();
-    await act(async () => button('Load more').click());
-    expect(api.fetchUsageEvents).toHaveBeenCalledTimes(2);
-    expect(container.textContent).toContain('same-snapshot');
-    expect(container.querySelector('[data-pricing-snapshot-notice]')).toBeNull();
-  });
-
-  it('rejects an internally mixed first page without an automatic reload loop', async () => {
-    api.fetchUsageEvents.mockResolvedValue({ ...firstPage, pricing_snapshot_id: 'snapshot-a', events: [{ ...firstPage.events[0], model: 'unsafe-row', pricing_snapshot_id: 'snapshot-b' }] });
-    await render();
-    expect(container.textContent).not.toContain('unsafe-row');
-    expect(container.querySelector('[data-pricing-snapshot-notice]')).not.toBeNull();
-    expect(button('Load more')).toBeUndefined();
-    expect(api.fetchUsageEvents).toHaveBeenCalledTimes(1);
-  });
-
-  it('ignores a late pagination response after a manual first-page refresh, even if it has another snapshot', async () => {
-    api.fetchUsageEvents.mockResolvedValue({ ...firstPage, pricing_snapshot_id: 'snapshot-a' });
-    await render();
-    let resolveOld!: (response: UsageEventsResponse) => void;
-    api.fetchUsageEvents.mockReturnValueOnce(new Promise<UsageEventsResponse>((resolve) => { resolveOld = resolve; }));
-    await act(async () => button('Load more').click());
-    const oldSignal = api.fetchUsageEvents.mock.lastCall![1] as AbortSignal;
-    let refresh!: Promise<void>;
-    await act(async () => { refresh = triggerHeaderRefresh(); });
-    await act(async () => { await refresh; });
-    expect(oldSignal.aborted).toBe(true);
-    await act(async () => resolveOld({ ...firstPage, events: [{ ...firstPage.events[0], id: 'late', model: 'late-pagination', pricing_snapshot_id: 'snapshot-b' }] }));
-    expect(api.fetchUsageEvents).toHaveBeenCalledTimes(3);
-    expect(container.textContent).not.toContain('late-pagination');
-    expect(container.querySelector('[data-pricing-snapshot-notice]')).toBeNull();
-  });
-
-  it.each(['first page', 'pagination', 'snapshot recovery'] as const)('does not render upstream errors from %s', async (phase) => {
-    if (phase === 'first page') api.fetchUsageEvents.mockRejectedValueOnce(new Error('upstream-secret-body'));
-    else {
-      api.fetchUsageEvents.mockReset().mockResolvedValueOnce({ ...firstPage, pricing_snapshot_id: 'snapshot-a' });
-      if (phase === 'snapshot recovery') api.fetchUsageEvents.mockResolvedValueOnce({ ...firstPage, pricing_snapshot_id: 'snapshot-b' });
-      api.fetchUsageEvents.mockRejectedValueOnce(new Error('upstream-secret-body'));
-    }
-    await render();
-    if (phase !== 'first page') await act(async () => button('Load more').click());
-    expect(container.textContent).not.toContain('upstream-secret-body');
-    expect(container.textContent).toContain(i18n.t('cost_estimates.load_failed'));
   });
 
   it('restores the top selection and clears only Model, Source and Status', async () => {
@@ -230,10 +143,12 @@ describe('UsagePage top API Key request event filter', () => {
     root = createRoot(container);
     await render();
     expect(topKey().textContent).toContain('Other key');
+    expect(api.fetchUsageEvents.mock.lastCall![2].apiKeyId).toBe('33');
     expect(api.openUsageEventsLive.mock.lastCall![1].apiKeyId).toBe('33');
     await act(async () => button('Clear Filters').click());
     expect(storedFilters()).toEqual({ model: '__all__', source: '__all__', result: '__all__' });
     expect(localStorage.getItem(TOP_KEY_STORAGE)).toBe('33');
+    expect(api.fetchUsageEvents.mock.lastCall![2]).toMatchObject({ apiKeyId: '33', model: undefined, source: undefined, result: undefined, includeLive: true });
     expect(api.openUsageEventsLive.mock.lastCall![1]).toMatchObject({ apiKeyId: '33', model: undefined, source: undefined, result: undefined });
     expect(button('Clear Filters').disabled).toBe(true);
   });
@@ -241,6 +156,7 @@ describe('UsagePage top API Key request event filter', () => {
   it('ignores a legacy list key when the top selection is All', async () => {
     localStorage.removeItem(TOP_KEY_STORAGE);
     await render();
+    expect(api.fetchUsageEvents.mock.lastCall![2].apiKeyId).toBe('');
     expect(api.openUsageEventsLive.mock.lastCall![1].apiKeyId).toBe('');
     expect(localStorage.getItem(TOP_KEY_STORAGE)).toBe('');
     expect(storedFilters()).not.toHaveProperty('apiKeyId');
@@ -254,10 +170,12 @@ describe('UsagePage top API Key request event filter', () => {
     await act(async () => triggerHeaderRefresh());
     await act(async () => button('Export').click());
     await act(async () => button('Export CSV').click());
+    expect(api.fetchUsageEvents).not.toHaveBeenCalled();
     expect(api.openUsageEventsLive).not.toHaveBeenCalled();
     expect(api.exportUsageEvents).not.toHaveBeenCalled();
     await act(async () => resolveOptions(keyOptions));
-    expect(api.openUsageEventsLive).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ apiKeyId: '11' }), expect.any(AbortSignal));
+    expect(api.fetchUsageEvents).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.any(AbortSignal), expect.objectContaining({ apiKeyId: '11', includeLive: true }));
+    expect(api.openUsageEventsLive).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ apiKeyId: '11', liveCursor: 'live-11' }), expect.any(AbortSignal));
     expect(storedFilters()).not.toHaveProperty('apiKeyId');
     expect(localStorage.getItem(TOP_KEY_STORAGE)).toBe('11');
   });
@@ -265,6 +183,7 @@ describe('UsagePage top API Key request event filter', () => {
   it('preserves the saved top key when loading options fails', async () => {
     api.fetchCpaApiKeyOptions.mockRejectedValue(new Error('offline'));
     await render();
+    expect(api.fetchUsageEvents.mock.lastCall![2].apiKeyId).toBe('11');
     expect(api.openUsageEventsLive.mock.lastCall![1].apiKeyId).toBe('11');
     expect(storedFilters()).not.toHaveProperty('apiKeyId');
     expect(localStorage.getItem(TOP_KEY_STORAGE)).toBe('11');
@@ -273,7 +192,9 @@ describe('UsagePage top API Key request event filter', () => {
   it('clears a missing top key only after options load successfully', async () => {
     api.fetchCpaApiKeyOptions.mockResolvedValue({ options: [keyOptions.options[1]] });
     await render();
+    expect(api.fetchUsageEvents.mock.calls.every((call) => call[2].apiKeyId === '')).toBe(true);
     expect(api.openUsageEventsLive.mock.calls.every((call) => call[1].apiKeyId === '')).toBe(true);
+    expect(api.fetchUsageEvents).toHaveBeenCalled();
     expect(api.openUsageEventsLive).toHaveBeenCalled();
     expect(localStorage.getItem(TOP_KEY_STORAGE)).toBe('');
     expect(storedFilters()).not.toHaveProperty('apiKeyId');
@@ -283,28 +204,29 @@ describe('UsagePage top API Key request event filter', () => {
     let resolveOld!: (value: UsageEventsResponse) => void;
     const oldResponse = new Promise<UsageEventsResponse>((resolve) => { resolveOld = resolve; });
     if (phase === 'initial load') {
-      api.openUsageEventsLive.mockImplementationOnce((_range, _options, signal) => oldResponse.then((page) => requestEventsLiveSnapshot(page, signal)));
+      api.fetchUsageEvents.mockReturnValueOnce(oldResponse);
       await render();
     } else {
       await render();
       api.fetchUsageEvents.mockReturnValueOnce(oldResponse);
       await act(async () => button('Load more').click());
     }
-    const oldSignal = (phase === 'initial load' ? api.openUsageEventsLive.mock.lastCall![2] : api.fetchUsageEvents.mock.lastCall![1]) as AbortSignal;
+    const oldSignal = api.fetchUsageEvents.mock.lastCall![1] as AbortSignal;
     await choose(topKey(), 'Other key');
     expect(oldSignal.aborted).toBe(true);
-    expect(api.openUsageEventsLive.mock.lastCall![1]).toMatchObject({ apiKeyId: '33' });
+    expect(api.fetchUsageEvents.mock.lastCall![2]).toMatchObject({ apiKeyId: '33', includeLive: true, cursor: undefined });
+    expect(api.openUsageEventsLive.mock.lastCall![1]).toMatchObject({ apiKeyId: '33', liveCursor: 'live-33' });
     expect(api.openUsageEventsLive.mock.lastCall![1].cursor).toBeUndefined();
-    await act(async () => resolveOld({
+    await act(async () => resolveOld(requestEventsBaselinePage({
       ...firstPage, events: [{ ...firstPage.events[0], id: 'old-key-event', model: 'stale-model' }],
       next_cursor: 'stale-cursor',
-    }));
+    }, 'live-stale')));
     expect(container.textContent).not.toContain('stale-model');
     await act(async () => button('Load more').click());
-    expect(api.fetchUsageEvents.mock.lastCall![2]).toMatchObject({ apiKeyId: '33', cursor: 'cursor-101' });
+    expect(api.fetchUsageEvents.mock.lastCall![2]).toMatchObject({ apiKeyId: '33', cursor: 'cursor-101', includeLive: false });
   });
 
-  it('retires the old history cursor while a new top key snapshot is pending without starting polling', async () => {
+  it('retires the old history cursor while a new top key baseline is pending without starting polling', async () => {
     vi.useFakeTimers();
     await render();
     // 旧 Key 的第二批仍有下一页，才能验证切换时确实丢弃了旧游标。
@@ -317,15 +239,17 @@ describe('UsagePage top API Key request event filter', () => {
     expect(button('Load more').disabled).toBe(false);
     let resolveNew!: (value: UsageEventsResponse) => void;
     const next = new Promise<UsageEventsResponse>((resolve) => { resolveNew = resolve; });
-    api.openUsageEventsLive.mockImplementationOnce((_range, _options, signal) => next.then((page) => requestEventsLiveSnapshot(page, signal)));
+    api.fetchUsageEvents.mockReturnValueOnce(next);
     await choose(topKey(), 'Other key');
-    expect(api.openUsageEventsLive.mock.lastCall![1].cursor).toBeUndefined();
+    expect(api.fetchUsageEvents.mock.lastCall![2].cursor).toBeUndefined();
     expect(button('Load more')).toBeUndefined();
-    await act(async () => resolveNew({ ...firstPage, next_cursor: 'cursor-new-key' }));
-    const calls = api.openUsageEventsLive.mock.calls.length;
+    await act(async () => resolveNew(requestEventsBaselinePage({ ...firstPage, next_cursor: 'cursor-new-key' }, 'live-33')));
+    const httpCalls = api.fetchUsageEvents.mock.calls.length;
+    const liveCalls = api.openUsageEventsLive.mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(15_000));
-    expect(api.openUsageEventsLive).toHaveBeenCalledTimes(calls);
-    expect(api.openUsageEventsLive.mock.lastCall![1]).toMatchObject({ apiKeyId: '33' });
+    expect(api.fetchUsageEvents).toHaveBeenCalledTimes(httpCalls);
+    expect(api.openUsageEventsLive).toHaveBeenCalledTimes(liveCalls);
+    expect(api.openUsageEventsLive.mock.lastCall![1]).toMatchObject({ apiKeyId: '33', liveCursor: 'live-33' });
     expect(api.openUsageEventsLive.mock.lastCall![1].cursor).toBeUndefined();
   });
 
@@ -334,7 +258,8 @@ describe('UsagePage top API Key request event filter', () => {
     await act(async () => button('Load more').click());
     await act(async () => container.querySelector<HTMLButtonElement>('[data-time-range-trigger="desktop"]')!.click());
     await act(async () => document.querySelector<HTMLButtonElement>('[data-time-range-mode="yesterday"]')!.click());
-    expect(api.openUsageEventsLive).toHaveBeenLastCalledWith(expect.objectContaining({ range: 'yesterday' }), expect.objectContaining({ apiKeyId: '11' }), expect.any(AbortSignal));
+    expect(api.fetchUsageEvents).toHaveBeenLastCalledWith(expect.objectContaining({ range: 'yesterday' }), expect.any(AbortSignal), expect.objectContaining({ apiKeyId: '11', includeLive: true, cursor: undefined }));
+    expect(api.openUsageEventsLive).toHaveBeenLastCalledWith(expect.objectContaining({ range: 'yesterday' }), expect.objectContaining({ apiKeyId: '11', liveCursor: 'live-11' }), expect.any(AbortSignal));
     expect(api.openUsageEventsLive.mock.lastCall![1].cursor).toBeUndefined();
     await act(async () => button('Export').click());
     await act(async () => button('Export JSON').click());

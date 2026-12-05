@@ -78,10 +78,17 @@ const usageOverviewStatProjectionOuterAggregateColumns = `
 	SUM(cost_cache_read_tokens) AS cost_cache_read_tokens,
 	SUM(cost_cache_creation_tokens) AS cost_cache_creation_tokens`
 
+// usageOverviewSixDimensionColumns matches the persisted rollup unique key after
+// parent reduced overview stats to six dimensions (no model_alias / response /
+// endpoint / executor_type columns on the stats tables).
+var usageOverviewSixDimensionColumns = []string{
+	"bucket_start", "api_group_key", "model", "auth_index", "service_tier", "reasoning_effort",
+}
+
 func loadUsageOverviewStatProjection(query *gorm.DB, filter dto.UsageQueryFilter, start, end time.Time, grain string, activeFields pricing.ActiveFields) ([]usageOverviewStatProjection, error) {
+	_ = activeFields
 	rows := make([]usageOverviewStatProjection, 0)
-	dimensionColumns := UsagePricingDimensionColumns(activeFields)
-	dimensionColumns = append([]string{"bucket_start"}, dimensionColumns...)
+	dimensionColumns := append([]string(nil), usageOverviewSixDimensionColumns...)
 	selectColumns := strings.Join(dimensionColumns, ", ") + ", " + usageOverviewStatProjectionAggregateColumns
 	query = overviewBucketRead(start, end, grain).query(query.Select(selectColumns))
 	if apiGroupKey := strings.TrimSpace(filter.APIGroupKey); apiGroupKey != "" {
@@ -121,17 +128,14 @@ type usageOverviewComparisonProjection struct {
 }
 
 func loadUsageOverviewComparisonProjection(query *gorm.DB, filter dto.UsageQueryFilter, start, end time.Time, grain string, activeFields pricing.ActiveFields) ([]usageOverviewComparisonProjection, error) {
+	_ = activeFields
 	table := "usage_overview_hourly_stats"
 	if grain == "daily" {
 		table = "usage_overview_daily_stats"
 	}
-	dimensions := UsagePricingDimensionColumns(activeFields)
-	if !containsUsageOverviewDimension(dimensions, "api_group_key") {
-		dimensions = append(dimensions, "api_group_key")
-	}
-	if !containsUsageOverviewDimension(dimensions, "auth_index") {
-		dimensions = append(dimensions, "auth_index")
-	}
+	// Comparison rollups share the six-dimension stats schema; keep model/key/auth
+	// plus service_tier/reasoning_effort and leave absent columns empty after scan.
+	dimensions := []string{"api_group_key", "model", "auth_index", "service_tier", "reasoning_effort"}
 	where := "bucket_start >= ? AND bucket_start < ?"
 	args := []any{timeutil.FormatStorageTime(start), timeutil.FormatStorageTime(end)}
 	if read := overviewBucketRead(start, end, grain); !read.stableOffset {
